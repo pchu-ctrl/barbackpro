@@ -198,3 +198,13 @@ h2 { font-size: 30px; font-weight: 700; letter-spacing: -0.01em; margin-bottom: 
   .screen-stack img { transition: none; }
   html { scroll-behavior: auto; }
 }
+
+/* MARK: Legal pages */
+.legal { padding-top: 24px; padding-bottom: 24px; max-width: 760px; }
+.legal h1 { font-size: 30px; font-weight: 750; letter-spacing: -0.01em; margin: 8px 0 16px; }
+.legal h2 { font-size: 20px; font-weight: 650; margin: 28px 0 8px; }
+.legal p, .legal li { color: var(--text); font-size: 16px; }
+.legal ul { padding-left: 1.3em; }
+.legal li { margin-bottom: 6px; }
+.draft-note { display: inline-block; background: var(--warn-bg, #fff4d6); color: #8a5300; padding: 6px 10px; border-radius: 8px; font-size: 14px; font-weight: 600; }
+.back { margin-top: 32px; }
