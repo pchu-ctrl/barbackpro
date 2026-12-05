@@ -130,7 +130,7 @@ ol, ul { margin: 0; padding-left: 1.3em; }
   cursor: pointer;
 }
 .btn:disabled { opacity: 0.4; cursor: default; }
-.btn.big { width: 100%; }
+.btn.big { font-size: 17px; }
 .btn.primary { background: var(--accent); color: var(--accent-ink); }
 .btn.danger { color: var(--danger); }
 .btn.danger-fill { background: var(--danger); color: #fff; }
