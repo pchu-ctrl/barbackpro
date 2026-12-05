@@ -54,5 +54,6 @@ export const api = {
   pushCounts: (code, items) => call('push_counts', { code, items }),
   pushBeers: (code, items) => call('push_beers', { code, items }),
   pushAreas: (code, items) => call('push_areas', { code, items }),
+  getSubscription: (code) => call('get_subscription', { code }),
   pull: (code, since) => call('pull_changes', { code, since: since == null ? null : iso(since) }),
 };

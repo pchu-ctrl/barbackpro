@@ -530,6 +530,10 @@ function countScreen() {
     engine.status === STATUS.INVALID
       ? h('button', { class: 'banner danger', onclick: () => go('newcode') }, 'Invalid business code. Tap to enter the new one.')
       : null,
+    engine.status === STATUS.LOCKED
+      ? h('button', { class: 'banner danger', onclick: () => go('business') },
+        'Your trial has ended. Counts are saved on this phone and will sync once a plan is active.')
+      : null,
     ui.saveFailed
       ? h('p', { class: 'banner danger' }, 'Changes couldn\'t be saved on this phone. Free up some storage, then keep counting.')
       : null,
@@ -622,6 +626,11 @@ function areasScreen() {
   const nameInput = h('input', { type: 'text', placeholder: 'Add an area, e.g. Bar 2 or Storage', maxlength: 40, 'aria-label': 'New area name', autocapitalize: 'words' });
   const add = () => {
     if (!cleanText(nameInput.value, 40)) return;
+    if (ctx.engine.subscription?.plan === 'starter' && list.length >= 2) {
+      ui.error = 'The Starter plan includes two areas. Plans with more areas are coming soon.';
+      render();
+      return;
+    }
     store.addArea(nameInput.value);
     ui.focus = 'input[aria-label="New area name"]';
     render();
@@ -634,6 +643,7 @@ function areasScreen() {
       ...list.map((a, i) => areaRow(a, i, list.length))),
     h('form', { class: 'addrow', onsubmit: (e) => { e.preventDefault(); add(); } },
       h('div', { class: 'row-inline' }, nameInput, h('button', { class: 'btn', type: 'submit' }, 'Add'))),
+    errorLine(),
     h('p', { class: 'muted small' }, 'Removing an area hides it. Its past counts stay in old reports.'),
   );
 }
@@ -798,6 +808,7 @@ function statusText() {
     case STATUS.OFFLINE: return pending ? `Offline · ${pending} saved` : 'Offline';
     case STATUS.INVALID: return 'Invalid code';
     case STATUS.ERROR: return 'Sync problem';
+    case STATUS.LOCKED: return 'Paused';
     default:
       if (pending) return `${pending} to upload`;
       return store.state.lastSynced
@@ -1060,6 +1071,20 @@ function reportsScreen() {
   );
 }
 
+// MARK: - Plan
+
+/** Plain-language plan and trial status. */
+function planText(sub) {
+  if (!sub) return 'Checking your plan…';
+  const names = { trial: 'Free trial', starter: 'Starter', unlimited: 'Unlimited' };
+  if (sub.status === 'locked') return 'Your trial has ended. Counting is paused until a plan is active. Your data is kept.';
+  if (sub.status === 'trialing' && sub.trial_ends_at) {
+    const days = Math.max(0, Math.ceil((new Date(sub.trial_ends_at) - new Date()) / 86400000));
+    return `Free trial: ${days} day${days === 1 ? '' : 's'} left.`;
+  }
+  return `Plan: ${names[sub.plan] ?? sub.plan}.`;
+}
+
 // MARK: - Owner account
 
 function openOwner() {
@@ -1204,6 +1229,11 @@ function businessScreen() {
       h('h2', {}, 'Your name'),
       userInput,
       h('p', { class: 'muted small' }, 'Saved with the counts you enter on this phone, so your team can see who counted what.'),
+    ),
+    h('section', { class: 'card form-card' },
+      h('h2', {}, 'Plan'),
+      h('p', {}, planText(engine.subscription)),
+      h('button', { class: 'btn', disabled: true }, 'Choose a plan (coming soon)'),
     ),
     h('section', { class: 'card form-card' },
       h('h2', {}, 'Owner account'),

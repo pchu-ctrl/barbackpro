@@ -15,6 +15,7 @@ export const STATUS = {
   OFFLINE: 'offline',
   INVALID: 'invalidCode',
   ERROR: 'error',
+  LOCKED: 'locked',
 };
 
 export class MembershipError extends Error {}
@@ -24,6 +25,7 @@ export class SyncEngine {
     this.store = store;
     this.status = STATUS.SYNCED;
     this.error = null;
+    this.subscription = null;   // { plan, status, trial_ends_at, current_period_end }
     this.listeners = new Set();
     this.running = false;
     this.rerun = false;
@@ -199,6 +201,7 @@ export class SyncEngine {
           await this.pull();
           this.state.lastSynced = Date.now();
           this.store.saveMeta();
+          await this.refreshSubscription();
           this.setStatus(STATUS.SYNCED);
         } catch (err) {
           if (err instanceof SyncError && err.kind === 'invalidCode') {
@@ -211,6 +214,10 @@ export class SyncEngine {
           }
           if (err instanceof SyncError && err.kind === 'offline') {
             this.setStatus(STATUS.OFFLINE);
+            return;
+          }
+          if (/subscription_locked/.test(err.message)) {
+            this.setStatus(STATUS.LOCKED);
             return;
           }
           this.setStatus(STATUS.ERROR, err.message);
@@ -290,6 +297,16 @@ export class SyncEngine {
     // Overlap a minute so a write that committed just behind the cursor isn't missed.
     s.cursor = parseTs(result.server_time) - 60000;
     this.store.saveMeta();
+  }
+
+  /** The plan and trial status for this business. Not essential: a failure leaves the last one. */
+  async refreshSubscription() {
+    if (!this.isMember) return;
+    try {
+      this.subscription = await api.getSubscription(this.state.code);
+    } catch {
+      // Keep the last known status.
+    }
   }
 
   /** A rotation whose reply was lost: if the saved new code works, use it. */
