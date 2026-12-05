@@ -679,7 +679,7 @@ function areasScreen() {
     ui.focus = 'input[aria-label="New area name"]';
     render();
   };
-  return screen(
+  return h('main', { class: 'screen count-screen' },
     navBar('Areas', null, h('button', { class: 'linkish', onclick: () => go('count') }, 'Done')),
     h('p', { class: 'muted' }, 'Each area has its own counts. Rename, reorder or remove them here. Deliveries and Sales are always there.'),
     h('section', { class: 'card list-card' },
