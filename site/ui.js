@@ -549,22 +549,51 @@ function countScreen() {
   const { store, engine } = ctx;
   const brands = store.brandList;
   const daily = ui.area === 'delivered' || ui.area === 'sales';
+  // Wide screens show AM and PM side by side. Deliveries and Sales have only one session.
+  const wide = isDesktop() && !daily;
 
-  let total = 0;
-  let entered = 0;
-  const blocks = SECTION_ORDER.map((sec) => {
-    const items = brands
-      .filter((b) => (b.section ?? 'beer') === sec)
-      .map((b) => ({ b, t: store.tally(ui.day, ui.session, ui.area, b.id) }));
-    if (!items.length) return null;
-    const secTotal = items.reduce((n, x) => n + tallyTotal(x.t, sec), 0);
-    total += secTotal;
-    entered += items.filter((x) => !tallyIsEmpty(x.t)).length;
-    const collapsed = ui.collapsed.has(sec);
-    return h('section', { class: 'card count-card' },
-      sectionHead(sec, secTotal, collapsed),
-      collapsed ? null : h('div', {}, colHead(sec), ...items.map((x) => beerRow(x.b, x.t))));
-  }).filter(Boolean);
+  // The sections for one session of the current day and area.
+  const sectionsFor = (session) => {
+    let total = 0;
+    let entered = 0;
+    const blocks = SECTION_ORDER.map((sec) => {
+      const items = brands
+        .filter((b) => (b.section ?? 'beer') === sec)
+        .map((b) => ({ b, t: store.tally(ui.day, session, ui.area, b.id) }));
+      if (!items.length) return null;
+      const secTotal = items.reduce((n, x) => n + tallyTotal(x.t, sec), 0);
+      total += secTotal;
+      entered += items.filter((x) => !tallyIsEmpty(x.t)).length;
+      const collapsed = ui.collapsed.has(sec);
+      return h('section', { class: 'card count-card' },
+        sectionHead(sec, secTotal, collapsed),
+        collapsed ? null : h('div', {}, colHead(sec), ...items.map((x) => beerRow(x.b, x.t, session))));
+    }).filter(Boolean);
+    return { blocks, total, entered };
+  };
+  const footer = (r) => h('footer', { class: 'count-footer' },
+    h('span', {}, `Entered ${r.entered}/${brands.length}`),
+    h('span', { class: 'mono' }, `Total ${r.total}`));
+  const column = (session) => {
+    const r = sectionsFor(session);
+    return h('div', { class: 'session-col' },
+      h('h3', { class: 'session-title' }, session.toUpperCase()),
+      session === 'am' ? copyPmButton() : null,
+      h('div', { class: 'sections' }, ...r.blocks),
+      footer(r));
+  };
+
+  let body = null;
+  if (brands.length) {
+    if (wide) {
+      body = h('div', { class: 'session-grid' }, column('am'), column('pm'));
+    } else {
+      const r = sectionsFor(ui.session);
+      body = h('div', { class: 'sections' }, ...r.blocks);
+    }
+  } else {
+    body = h('button', { class: 'btn primary big add-beers', onclick: () => go('beers') }, 'Add Beers');
+  }
 
   return countScreenEl(
     h('header', { class: 'topbar' },
@@ -583,19 +612,13 @@ function countScreen() {
       : null,
     h('h2', { class: 'area-title' }, areaTitle(ui.area)),
     dayBar(),
-    daily ? null : segmented(['am', 'pm'].map((s) => ({ id: s, label: s.toUpperCase() })), ui.session, (id) => {
+    daily || wide ? null : segmented(['am', 'pm'].map((s) => ({ id: s, label: s.toUpperCase() })), ui.session, (id) => {
       ui.session = id;
       render();
     }),
-    !daily && ui.session === 'am' ? copyPmButton() : null,
-    brands.length
-      ? h('div', { class: 'sections' }, ...blocks)
-      : h('button', { class: 'btn primary big add-beers', onclick: () => go('beers') }, 'Add Beers'),
-    brands.length
-      ? h('footer', { class: 'count-footer' },
-        h('span', {}, `Entered ${entered}/${brands.length}`),
-        h('span', { class: 'mono' }, `Total ${total}`))
-      : null,
+    !daily && !wide && ui.session === 'am' ? copyPmButton() : null,
+    body,
+    brands.length && !wide ? footer(sectionsFor(ui.session)) : null,
     ui.drawer ? sidebar() : null,
   );
 }
@@ -778,11 +801,11 @@ function segmented(options, selected, onPick) {
     }, o.label)));
 }
 
-function beerRow(beer, t) {
+function beerRow(beer, t, session = ui.session) {
   const total = tallyTotal(t, beer.section);
   return h('div', { class: 'row' },
     h('span', { class: 'beer' }, beer.name),
-    ...sectionUnits(beer.section).map((u) => counter(beer, u, t[u.id])),
+    ...sectionUnits(beer.section).map((u) => counter(beer, u, t[u.id], session)),
     h('span', { class: `tot mono${total ? '' : ' zero'}` }, total));
 }
 
@@ -826,9 +849,9 @@ function toggleSection(section) {
 }
 
 /** The iPhone's vertical + / count / − control. */
-function counter(beer, unit, value) {
+function counter(beer, unit, value, session = ui.session) {
   const { store } = ctx;
-  const adjust = (delta) => store.adjust(ui.day, ui.session, ui.area, beer.id, unit.id, delta);
+  const adjust = (delta) => store.adjust(ui.day, session, ui.area, beer.id, unit.id, delta);
   return h('div', { class: 'counter' },
     h('button', { class: 'plus', 'aria-label': `Add one ${unit.label}, ${beer.name}`, onclick: () => adjust(1) }, '+'),
     h('input', {
@@ -838,7 +861,7 @@ function counter(beer, unit, value) {
       onchange: (e) => {
         const n = Math.max(0, Math.floor(Number(e.target.value) || 0));
         e.target.value = String(n);
-        store.setTally(ui.day, ui.session, ui.area, beer.id, { ...store.tally(ui.day, ui.session, ui.area, beer.id), [unit.id]: n });
+        store.setTally(ui.day, session, ui.area, beer.id, { ...store.tally(ui.day, session, ui.area, beer.id), [unit.id]: n });
       },
     }),
     h('button', { class: 'minus', disabled: value === 0, 'aria-label': `Remove one ${unit.label}, ${beer.name}`, onclick: () => adjust(-1) }, '−'));
