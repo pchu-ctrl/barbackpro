@@ -199,6 +199,13 @@ function render() {
 
 const isDesktop = () => window.matchMedia('(min-width: 900px)').matches;
 
+// One image element, reused on every redraw. Making a new <img> each time flickers while it decodes.
+let logoEl = null;
+const shellLogo = () => {
+  if (!logoEl) logoEl = h('img', { class: 'shell-logo', src: 'icon-192.png', alt: '', width: 32, height: 32 });
+  return logoEl;
+};
+
 /** Wide screens: a fixed sidebar and a header with the logo. The page sits to the right. */
 function desktopShell(page) {
   const { store, engine } = ctx;
@@ -209,7 +216,7 @@ function desktopShell(page) {
   return h('div', { class: 'shell' },
     h('header', { class: 'shell-header' },
       h('div', { class: 'shell-brand' },
-        h('img', { class: 'shell-logo', src: 'icon-192.png', alt: '', width: 32, height: 32 }),
+        shellLogo(),
         h('div', { class: 'brand' }, 'BarBack Pro')),
       h('div', { class: 'shell-biz' }, store.state.businessName || 'Business'),
       h('div', { class: 'shell-actions' },
