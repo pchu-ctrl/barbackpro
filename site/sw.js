@@ -1,7 +1,7 @@
 // Offline cache for the app's own files. Supabase requests are never cached: they always go
 // to the network, and the app queues anything it can't send.
 // Bump CACHE when any file in this list changes.
-const CACHE = 'barbackpro-v14';
+const CACHE = 'barbackpro-v15';
 const SHELL = [
   './',
   'index.html',
@@ -18,6 +18,7 @@ const SHELL = [
   'model.js',
   'report.js',
   'importer.js',
+  'auth.js',
   'reports.js',
   'xlsx.full.min.js',
   'icon-192.png',

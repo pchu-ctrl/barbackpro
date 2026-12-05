@@ -9,6 +9,7 @@ import { dayReport, buildWorkbook } from './report.js';
 import { readBeerNames, planImport } from './importer.js';
 import { STATUS, MembershipError } from './sync.js';
 import { SyncError } from './api.js';
+import { loadSession, currentUser, sendSignInLink, finishSignInFromUrl, ownerRpc, signOut } from './auth.js';
 import { weekData, bestSellers, biggestVariances, pieChart, varianceBars, dailyBars } from './reports.js';
 
 const ctx = { store: null, engine: null };
@@ -29,6 +30,7 @@ const ui = {
   creating: false,        // true while a new business is being created
   collapsed: new Set(),   // sections folded up on the count screen
   drawer: false,          // sidebar open
+  owner: { businesses: [], sent: '', error: '' },  // owner sign-in state
   addSection: 'beer',     // section new beers are added to
 };
 
@@ -90,6 +92,16 @@ export function icon(name, size = 20) {
 
 export function init({ store, engine }) {
   ui.collapsed = loadCollapsed();
+  loadSession().then(async () => {
+    try {
+      if (await finishSignInFromUrl()) ui.view = engine.isMember ? 'owner' : ui.view;
+    } catch (err) {
+      ui.owner.error = err.message;
+      ui.view = engine.isMember ? 'owner' : ui.view;
+    }
+    await loadOwnerData();
+    refresh();
+  });
   ctx.store = store;
   ctx.engine = engine;
   ui.view = engine.isMember ? 'count' : 'home';
@@ -150,7 +162,7 @@ function go(view) {
 function render() {
   const { store, engine } = ctx;
   const member = engine.isMember;
-  if (!member && ['count', 'beers', 'business', 'newcode', 'reports', 'areas'].includes(ui.view)) ui.view = 'home';
+  if (!member && ['count', 'beers', 'business', 'newcode', 'reports', 'areas', 'owner'].includes(ui.view)) ui.view = 'home';
   if (member && !ui.creating && ['home', 'name', 'join'].includes(ui.view)) ui.view = 'count';
   if (member && !validArea()) ensureArea();
 
@@ -165,6 +177,7 @@ function render() {
     beers: beersScreen,
     reports: reportsScreen,
     areas: areasScreen,
+    owner: ownerScreen,
     business: businessScreen,
   };
   $('#app').replaceChildren(screens[ui.view]());
@@ -1047,6 +1060,112 @@ function reportsScreen() {
   );
 }
 
+// MARK: - Owner account
+
+function openOwner() {
+  ui.owner.error = '';
+  go('owner');
+  loadOwnerData().then(refresh);
+}
+
+/** Loads the businesses the signed-in person owns (none if they're not signed in). */
+async function loadOwnerData() {
+  if (!currentUser()) {
+    ui.owner.businesses = [];
+    return;
+  }
+  try {
+    ui.owner.businesses = (await ownerRpc('my_businesses', {})) ?? [];
+  } catch (err) {
+    ui.owner.error = friendlyOwnerError(err.message);
+  }
+}
+
+function friendlyOwnerError(message) {
+  if (/already_has_owner/.test(message)) return 'This business already has an owner. Ask the owner to add you.';
+  if (/not_signed_in|Sign in first|sign-in has ended|expired/i.test(message)) return 'Your sign-in has ended. Send yourself a new link.';
+  return message;
+}
+
+function ownerScreen() {
+  const { store } = ctx;
+  const user = currentUser();
+  const done = h('button', { class: 'linkish', onclick: () => go('business') }, 'Done');
+  const errorText = ui.owner.error ? h('p', { class: 'error', role: 'alert' }, ui.owner.error) : null;
+
+  if (!user) {
+    const emailInput = h('input', {
+      type: 'email', placeholder: 'you@example.com', autocomplete: 'email',
+      inputmode: 'email', enterkeyhint: 'send', 'aria-label': 'Email address',
+    });
+    const send = async () => {
+      const email = emailInput.value.trim();
+      if (!email) return;
+      busy(button, 'Sending…');
+      try {
+        await sendSignInLink(email);
+        ui.owner.sent = email;
+        ui.owner.error = '';
+      } catch (err) {
+        unbusy(button);
+        ui.owner.error = err.message;
+      }
+      render();
+    };
+    const button = h('button', { class: 'btn primary big', onclick: send }, 'Send sign-in link');
+    emailInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
+    ui.focus = 'input[aria-label="Email address"]';
+    return screen(
+      navBar('Owner account', null, done),
+      h('p', { class: 'muted' }, 'The owner signs in to manage billing and the team. We email you a link, so there is no password.'),
+      ui.owner.sent ? h('p', { class: 'card pad' }, `Check ${ui.owner.sent} for a sign-in link, and open it on this device.`) : null,
+      h('label', { class: 'card form-card field' }, h('span', {}, 'Email'), emailInput),
+      errorText,
+      button,
+    );
+  }
+
+  const thisOwned = ui.owner.businesses.some((b) => b.id === store.state.businessId);
+  const claim = async () => {
+    busy(claimButton, 'Claiming…');
+    try {
+      await ownerRpc('claim_business', { code: store.state.code });
+      ui.owner.error = '';
+      await loadOwnerData();
+    } catch (err) {
+      ui.owner.error = friendlyOwnerError(err.message);
+    }
+    render();
+  };
+  const claimButton = h('button', { class: 'btn primary big', onclick: claim }, 'Claim this business');
+  const logout = async () => {
+    await signOut();
+    ui.owner = { businesses: [], sent: '', error: '' };
+    render();
+  };
+
+  return screen(
+    navBar('Owner account', null, done),
+    h('section', { class: 'card form-card' },
+      h('h2', {}, 'Signed in'),
+      h('p', {}, user.email),
+      h('button', { class: 'btn', onclick: logout }, 'Sign out')),
+    h('section', { class: 'card form-card' },
+      h('h2', {}, 'Your businesses'),
+      ui.owner.businesses.length
+        ? h('ul', {}, ...ui.owner.businesses.map((b) => h('li', {}, b.name || '(no name)')))
+        : h('p', { class: 'muted' }, 'None yet.')),
+    thisOwned
+      ? h('p', { class: 'card pad' }, `You own ${store.state.businessName || 'this business'}.`)
+      : h('section', { class: 'card form-card' },
+        h('h2', {}, 'This phone\'s business'),
+        h('p', {}, `${store.state.businessName || 'This business'} doesn't have an owner signed in yet. Claim it to manage it.`),
+        claimButton,
+        h('p', { class: 'muted small' }, 'The first owner to claim a business keeps it.')),
+    errorText,
+  );
+}
+
 // MARK: - Business & code
 
 function businessScreen() {
@@ -1085,6 +1204,11 @@ function businessScreen() {
       h('h2', {}, 'Your name'),
       userInput,
       h('p', { class: 'muted small' }, 'Saved with the counts you enter on this phone, so your team can see who counted what.'),
+    ),
+    h('section', { class: 'card form-card' },
+      h('h2', {}, 'Owner account'),
+      h('p', { class: 'muted small' }, currentUser() ? `Signed in as ${currentUser().email}.` : 'Sign in to manage billing and the team. Team members don\'t need to sign in.'),
+      h('button', { class: 'btn', onclick: openOwner }, currentUser() ? 'Manage owner account' : 'Owner sign-in'),
     ),
     h('section', { class: 'card form-card' },
       h('h2', {}, 'Invite link'),

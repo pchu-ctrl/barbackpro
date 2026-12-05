@@ -1,0 +1,108 @@
+// Owner sign-in: an email link (no password). Only the manager signs in. Bartenders still
+// join with the master code and never sign in. Plain fetch, no SDK.
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import * as db from './db.js';
+
+let session = null; // { access, refresh, expiresAt, user: { id, email } }
+
+export async function loadSession() {
+  try {
+    session = (await db.get('kv', 'auth')) ?? null;
+  } catch {
+    session = null;
+  }
+  return session;
+}
+
+export const currentUser = () => session?.user ?? null;
+
+async function saveSession(next) {
+  session = next;
+  try {
+    await db.put('kv', 'auth', next);
+  } catch {
+    // Storage blocked: the sign-in lasts only until the page is closed.
+  }
+}
+
+/** Emails a one-time sign-in link. The link brings the person back to this app. */
+export async function sendSignInLink(email) {
+  const redirect = `${location.origin}${location.pathname}`;
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/otp?redirect_to=${encodeURIComponent(redirect)}`, {
+    method: 'POST',
+    headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, create_user: true }),
+  });
+  if (!res.ok) {
+    let message = 'We couldn\'t send the link. Check the address and try again.';
+    try { message = (await res.json()).msg || message; } catch { /* keep the default */ }
+    throw new Error(message);
+  }
+}
+
+/** If the page was opened from a sign-in link, takes the tokens from the address and saves them. */
+export async function finishSignInFromUrl() {
+  if (!location.hash.includes('access_token=')) return false;
+  const params = new URLSearchParams(location.hash.slice(1));
+  const access = params.get('access_token');
+  const refresh = params.get('refresh_token');
+  const expiresIn = Number(params.get('expires_in') || 3600);
+  history.replaceState(null, '', location.pathname + location.search);
+  if (!access) return false;
+
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+    headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${access}` },
+  });
+  if (!res.ok) throw new Error('That sign-in link has expired. Ask for a new one.');
+  const user = await res.json();
+  await saveSession({
+    access,
+    refresh,
+    expiresAt: Date.now() + expiresIn * 1000,
+    user: { id: user.id, email: user.email },
+  });
+  return true;
+}
+
+async function accessToken() {
+  if (!session) throw new Error('Sign in first.');
+  if (session.expiresAt - 60000 > Date.now()) return session.access;
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
+    method: 'POST',
+    headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refresh_token: session.refresh }),
+  });
+  if (!res.ok) {
+    await signOut();
+    throw new Error('Your sign-in has ended. Sign in again.');
+  }
+  const j = await res.json();
+  await saveSession({
+    ...session,
+    access: j.access_token,
+    refresh: j.refresh_token,
+    expiresAt: Date.now() + j.expires_in * 1000,
+  });
+  return session.access;
+}
+
+/** Calls a signed-in database function. Throws an Error with the server's message on failure. */
+export async function ownerRpc(fn, body) {
+  const token = await accessToken();
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
+    method: 'POST',
+    headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    let message = text;
+    try { message = JSON.parse(text).message ?? text; } catch { /* plain text */ }
+    throw new Error(message);
+  }
+  return text ? JSON.parse(text) : null;
+}
+
+export async function signOut() {
+  await saveSession(null);
+}
