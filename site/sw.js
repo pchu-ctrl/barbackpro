@@ -1,7 +1,7 @@
 // Offline cache for the app's own files. Supabase requests are never cached: they always go
 // to the network, and the app queues anything it can't send.
 // Bump CACHE when any file in this list changes.
-const CACHE = 'barbackpro-v17';
+const CACHE = 'barbackpro-v18';
 const SHELL = [
   './',
   'index.html',
@@ -38,16 +38,18 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// Always ask the server for the newest copy of an app file, and only fall back to the saved
+// copy when there's no connection. 'no-cache' makes the request check with the server rather
+// than using a copy the browser is still holding.
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
   event.respondWith(
-    caches.match(req, { ignoreSearch: true }).then((cached) => {
-      const network = fetch(req).then((res) => {
+    fetch(req, { cache: 'no-cache' })
+      .then((res) => {
         if (res.ok) caches.open(CACHE).then((c) => c.put(req, res.clone()));
         return res;
-      });
-      return cached || network.catch(() => caches.match('index.html'));
-    }),
+      })
+      .catch(() => caches.match(req, { ignoreSearch: true }).then((c) => c || caches.match('index.html'))),
   );
 });
