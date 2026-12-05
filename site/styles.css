@@ -697,3 +697,6 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   cursor: pointer;
 }
 .side-link { color: var(--text); }
+
+/* Full-width buttons that sit directly on a screen: stretch between the side margins. */
+.screen > .btn { width: auto; align-self: stretch; box-sizing: border-box; }
