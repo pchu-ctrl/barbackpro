@@ -209,7 +209,7 @@ function desktopShell(page) {
   return h('div', { class: 'shell' },
     h('header', { class: 'shell-header' },
       h('div', { class: 'shell-brand' },
-        h('div', { class: 'logo', 'aria-hidden': 'true' }, 'B'),
+        h('img', { class: 'shell-logo', src: 'icon-192.png', alt: '', width: 32, height: 32 }),
         h('div', { class: 'brand' }, 'BarBack Pro')),
       h('div', { class: 'shell-biz' }, store.state.businessName || 'Business'),
       h('div', { class: 'shell-actions' },
