@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#d9780e">
+  <title>Bar Back Pro: Effortless beer counts, synced across your team</title>
+  <meta name="description" content="Effortless beer counts, synced across your team. Count bottles and kegs on any phone or computer. Starter from $10 a month. No sign-in.">
+  <meta property="og:title" content="Bar Back Pro">
+  <meta property="og:description" content="Effortless beer counts, synced across your team.">
+  <meta property="og:image" content="img/icon-512.png">
+  <link rel="icon" type="image/png" sizes="512x512" href="img/icon-512.png">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="./">
+      <img src="img/icon-512.png" alt="" width="32" height="32">
+      <span>Bar Back Pro</span>
+    </a>
+    <button class="btn small" type="button" aria-haspopup="dialog" aria-controls="setup" data-open-setup>Set up business</button>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-copy">
+        <h1>Effortless bar counts, synced across your team</h1>
+        <p class="lede">Track bar inventory from any phone or computer. Counts synced for the whole team. No sign-in required.</p>
+        <div class="cta-row">
+          <a class="btn primary big" href="https://barbackpro.pages.dev/">Try it for free</a>
+          <a class="btn big" href="#how">How it works</a>
+        </div>
+        <p class="fine">Works in Safari, Chrome and Edge, iPhone, Android and Desktop. Install it to your home screen for a full-screen app experience.</p>
+      </div>
+
+      <div class="phone" role="img" aria-label="Screens from the app: counting, naming the business, the Excel report">
+        <div class="screen-stack">
+          <img src="img/screen-1.jpg" alt="How it works screen" class="on" width="450" height="975">
+          <img src="img/screen-3.jpg" alt="Count screen with beers and counters" width="450" height="975">
+          <img src="img/screen-2.jpg" alt="Name your business screen" width="450" height="975">
+          <img src="img/screen-4.jpg" alt="Excel report screen" width="450" height="975">
+        </div>
+      </div>
+    </section>
+
+    <section class="steps" id="how">
+      <h2>How it works</h2>
+      <ol class="step-grid">
+        <li>
+          <span class="num">1</span>
+          <h3>Set up and name your business</h3>
+          <p>Copy the code or invite link and send it to your team. No sign-in required.</p>
+        </li>
+        <li>
+          <span class="num">2</span>
+          <h3>Count on any phone</h3>
+          <p>Tap + and − for each beer, in AM and PM. Every phone with the same code stays in step.</p>
+        </li>
+        <li>
+          <span class="num">3</span>
+          <h3>Import your beer list</h3>
+          <p>Bring in your list from a spreadsheet, or type the beers in one by one.</p>
+        </li>
+        <li>
+          <span class="num">4</span>
+          <h3>Export the report</h3>
+          <p>One tab per day in Excel, with usage and variance worked out for you.</p>
+        </li>
+      </ol>
+    </section>
+
+    <section class="pricing" id="pricing">
+      <h2>Pricing</h2>
+      <div class="plan-grid">
+        <div class="plan">
+          <h3>Starter</h3>
+          <p class="price">$10<span> / month</span></p>
+          <p class="price-alt">or $100 / year</p>
+          <p>Up to two areas, such as a bar and a storage room. Unlimited team members.</p>
+          <a class="btn primary" href="https://barbackpro.pages.dev/">Try it for free</a>
+        </div>
+        <div class="plan">
+          <h3>Unlimited</h3>
+          <p class="price">$25<span> / month</span></p>
+          <p class="price-alt">or $250 / year</p>
+          <p>As many areas as you need, for multi-bar venues. Unlimited team members.</p>
+          <button class="btn" type="button" disabled>Coming soon</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>&copy; 2026 Bar Back Pro</p>
+    <p><a href="https://sites.google.com/view/barbackpro-privacy">Privacy policy</a></p>
+  </footer>
+
+  <dialog id="setup" class="setup">
+    <form method="dialog" class="setup-close"><button class="icon" aria-label="Close">&times;</button></form>
+    <h2>Set up your business</h2>
+    <a class="option" href="https://barbackpro.pages.dev/">
+      <strong>Start for free</strong>
+      <span>Start counting in a minute.</span>
+    </a>
+    <div class="option disabled" aria-disabled="true">
+      <strong>Plans from $10/month</strong>
+      <span>Starter and Unlimited. Coming soon.</span>
+    </div>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>

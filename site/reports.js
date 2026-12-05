@@ -1,0 +1,195 @@
+// Reports: works out last-7-day figures from this phone's counts and draws the charts.
+// Everything is calculated on the phone, so no data leaves it and nothing new is stored.
+import { tallyTotal, addDays, localDay, dayFromString } from './model.js';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const PALETTE = ['#d9780e', '#f2a541', '#f6d08a', '#9a4f0b', '#5c3b1e', '#c9b8a6'];
+const OTHER_COLOR = '#aeaeb2';
+
+/**
+ * Last `days` days ending on `endDay`.
+ * A day's usage only counts when both AM and PM counts exist, so a half-finished day
+ * doesn't show everything as used.
+ */
+export function weekData(store, endDay = localDay(), days = 7) {
+  const dayList = Array.from({ length: days }, (_, i) => addDays(endDay, i - days + 1));
+  const beers = store.brandList;
+  const today = localDay();
+  const perBeer = new Map(beers.map((b) => [b.id, { id: b.id, name: b.name, sold: 0, used: 0, variance: 0 }]));
+  const dayRows = [];
+  const missing = [];
+
+  for (const day of dayList) {
+    let amCounted = false;
+    let pmCounted = false;
+    let soldToday = 0;
+    const rows = [];
+    for (const b of beers) {
+      const t = (s, a) => tallyTotal(store.tally(day, s, a, b.id), b.section);
+      const areaIds = store.allAreaIds();
+      const amT = areaIds.reduce((n, id) => n + t('am', id), 0) + t('am', 'delivered');
+      const pmT = areaIds.reduce((n, id) => n + t('pm', id), 0);
+      const sales = t('pm', 'sales');
+      if (amT > 0) amCounted = true;
+      if (pmT + sales > 0) pmCounted = true;
+      rows.push({ b, amT, pmT, sales });
+    }
+    const complete = amCounted && pmCounted;
+    for (const { b, amT, pmT, sales } of rows) {
+      const p = perBeer.get(b.id);
+      soldToday += sales;
+      p.sold += sales;
+      if (complete) {
+        p.used += amT - pmT;
+        p.variance += amT - pmT - sales;
+      }
+    }
+    dayRows.push({ day, amCounted, pmCounted, sold: soldToday, complete });
+
+    const gaps = [];
+    if (!amCounted) gaps.push('AM');
+    if (!pmCounted && day < today) gaps.push('PM');
+    if (gaps.length) missing.push({ day, gaps: gaps.join(' and ') });
+  }
+
+  const list = [...perBeer.values()];
+  const totals = list.reduce(
+    (acc, p) => ({ sold: acc.sold + p.sold, variance: acc.variance + p.variance }),
+    { sold: 0, variance: 0 },
+  );
+  return {
+    dayRows,
+    beers: list,
+    missing,
+    totals,
+    completeDays: dayRows.filter((d) => d.complete).length,
+    days,
+    from: dayList[0],
+    to: dayList[dayList.length - 1],
+  };
+}
+
+/** Top beers by bottles sold, with everything else grouped as "Other". */
+export function bestSellers(beers, top = 5) {
+  const sorted = beers.filter((b) => b.sold > 0).sort((a, b) => b.sold - a.sold);
+  const shown = sorted.slice(0, top).map((b, i) => ({ label: b.name, value: b.sold, color: PALETTE[i] }));
+  const rest = sorted.slice(top).reduce((n, b) => n + b.sold, 0);
+  if (rest > 0) shown.push({ label: 'Other', value: rest, color: OTHER_COLOR });
+  return shown;
+}
+
+/** Biggest variances first (up to `max`), so the most important ones are at the top. */
+export function biggestVariances(beers, max = 8) {
+  return beers
+    .filter((b) => b.used > 0 || b.sold > 0)
+    .sort((a, b) => Math.abs(b.variance) - Math.abs(a.variance))
+    .slice(0, max);
+}
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+  for (const c of children) if (c) node.append(c);
+  return node;
+}
+
+function htmlEl(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') node.className = v;
+    else if (k === 'text') node.textContent = v;
+    else if (k === 'style') node.setAttribute('style', v);
+    else node.setAttribute(k, v);
+  }
+  for (const c of children) if (c) node.append(c);
+  return node;
+}
+
+/** Donut chart with a legend underneath. */
+export function pieChart(slices) {
+  const total = slices.reduce((n, s) => n + s.value, 0);
+  if (!total) return htmlEl('p', { class: 'muted small', text: 'No sales entered in the last 7 days yet.' });
+
+  const size = 200;
+  const r = 84;
+  const inner = 50;
+  const c = size / 2;
+  const svg = el('svg', { viewBox: `0 0 ${size} ${size}`, class: 'chart pie', role: 'img', 'aria-label': 'Best sellers pie chart' });
+  let angle = -Math.PI / 2;
+  for (const s of slices) {
+    const sweep = (s.value / total) * Math.PI * 2;
+    const end = angle + sweep;
+    if (slices.length === 1) {
+      svg.append(el('circle', { cx: c, cy: c, r, fill: s.color }));
+    } else {
+      const large = sweep > Math.PI ? 1 : 0;
+      const d = [
+        `M ${c + r * Math.cos(angle)} ${c + r * Math.sin(angle)}`,
+        `A ${r} ${r} 0 ${large} 1 ${c + r * Math.cos(end)} ${c + r * Math.sin(end)}`,
+        `L ${c + inner * Math.cos(end)} ${c + inner * Math.sin(end)}`,
+        `A ${inner} ${inner} 0 ${large} 0 ${c + inner * Math.cos(angle)} ${c + inner * Math.sin(angle)}`,
+        'Z',
+      ].join(' ');
+      svg.append(el('path', { d, fill: s.color, stroke: '#ffffff', 'stroke-width': 2 }));
+    }
+    angle = end;
+  }
+  svg.append(
+    el('text', { x: c, y: c - 2, 'text-anchor': 'middle', class: 'chart-big' }, document.createTextNode(String(total))),
+    el('text', { x: c, y: c + 16, 'text-anchor': 'middle', class: 'chart-small' }, document.createTextNode('bottles sold')),
+  );
+
+  const legend = htmlEl('ul', { class: 'legend' }, ...slices.map((s) => htmlEl('li', {},
+    htmlEl('span', { class: 'chip', style: `background:${s.color}` }),
+    htmlEl('span', { class: 'legend-name', text: s.label }),
+    htmlEl('span', { class: 'mono muted', text: `${s.value} · ${Math.round((s.value / total) * 100)}%` }))));
+  return htmlEl('div', { class: 'pie-wrap' }, svg, legend);
+}
+
+/** Diverging bars: right (red) = more used than sold, left (green) = less. */
+export function varianceBars(beers) {
+  if (!beers.length) return htmlEl('p', { class: 'muted small', text: 'Needs both AM and PM counts on at least one day.' });
+  const max = Math.max(1, ...beers.map((b) => Math.abs(b.variance)));
+  return htmlEl('div', { class: 'var-chart' }, ...beers.map((b) => {
+    const pct = (Math.abs(b.variance) / max) * 50;
+    const sign = b.variance > 0 ? '+' : '';
+    const bar = htmlEl('div', { class: 'var-track' },
+      htmlEl('div', { class: 'var-center' }),
+      htmlEl('div', {
+        class: `var-bar ${b.variance > 0 ? 'over' : 'under'}`,
+        style: b.variance > 0 ? `left:50%;width:${pct}%` : `right:50%;width:${pct}%`,
+      }));
+    return htmlEl('div', { class: 'var-row' },
+      htmlEl('div', { class: 'var-head' },
+        htmlEl('span', { class: 'var-name', text: b.name }),
+        htmlEl('span', { class: `mono var-value ${b.variance > 0 ? 'over' : b.variance < 0 ? 'under' : ''}`, text: `${sign}${b.variance}` })),
+      bar);
+  }));
+}
+
+/** Bottles sold per day, one bar per day. Days with no counts are shown as outlines. */
+export function dailyBars(dayRows) {
+  const w = 300;
+  const h = 130;
+  const pad = 22;
+  const max = Math.max(1, ...dayRows.map((d) => d.sold));
+  const slot = (w - pad * 2) / dayRows.length;
+  const svg = el('svg', { viewBox: `0 0 ${w} ${h + 22}`, class: 'chart bars', role: 'img', 'aria-label': 'Bottles sold each day' });
+  dayRows.forEach((d, i) => {
+    const barH = (d.sold / max) * (h - 16);
+    const x = pad + i * slot + slot * 0.18;
+    const bw = slot * 0.64;
+    const y = h - barH;
+    const label = dayFromString(d.day).toLocaleDateString('en-US', { weekday: 'short' });
+    if (d.sold > 0) {
+      svg.append(el('rect', { x, y, width: bw, height: Math.max(barH, 1), rx: 4, fill: d.complete ? '#d9780e' : '#f2a541' }));
+    } else {
+      svg.append(el('rect', { x, y: h - 2, width: bw, height: 2, rx: 1, fill: 'var(--faint)' }));
+    }
+    svg.append(el('text', { x: x + bw / 2, y: h + 16, 'text-anchor': 'middle', class: 'chart-small' }, document.createTextNode(label)));
+    if (d.sold > 0) {
+      svg.append(el('text', { x: x + bw / 2, y: y - 4, 'text-anchor': 'middle', class: 'chart-small' }, document.createTextNode(String(d.sold))));
+    }
+  });
+  return svg;
+}
