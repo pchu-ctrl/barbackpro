@@ -744,3 +744,6 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   .report-grid > .card { margin: 0 !important; }
   .report-grid > .wide { grid-column: 1 / -1; }
 }
+@media (min-width: 900px) {
+  .report-grid > .wide svg.bars { max-width: 460px; margin: 4px auto 0; }
+}
