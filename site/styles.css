@@ -706,7 +706,7 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .shell-header {
   grid-column: 1 / -1;
   position: sticky; top: 0; z-index: 10;
-  display: flex; align-items: center; gap: 14px;
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 14px;
   height: 56px; padding: 0 18px;
   background: var(--card); border-bottom: 0.5px solid var(--line);
 }
@@ -747,3 +747,10 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 @media (min-width: 900px) {
   .report-grid > .wide svg.bars { max-width: 460px; margin: 4px auto 0; }
 }
+
+/* Desktop header: brand left, business name centred, actions right. */
+.shell-brand { display: flex; align-items: center; gap: 10px; justify-self: start; }
+.shell-brand .logo { width: 30px; height: 30px; }
+.shell-brand .brand { font-weight: 700; font-size: 15px; line-height: 1; }
+.shell-biz { font-size: 20px; font-weight: 700; text-align: center; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }
+.shell-actions { justify-self: end; display: flex; align-items: center; gap: 10px; }
