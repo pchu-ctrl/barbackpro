@@ -798,3 +798,9 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   .count-screen .row { gap: 6px; }
   .count-screen .session-col .count-footer { padding: 0 2px; }
 }
+@media (min-width: 900px) {
+  /* Heading row above each table: AM title with its copy button beside it, so both tables start level. */
+  .session-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; }
+  .session-head .copy-row { margin: 0; }
+  .session-head .copy-row .chip { min-height: 30px; padding: 6px 12px; font-size: 13px; }
+}

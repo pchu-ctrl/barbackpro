@@ -577,8 +577,9 @@ function countScreen() {
   const column = (session) => {
     const r = sectionsFor(session);
     return h('div', { class: 'session-col' },
-      h('h3', { class: 'session-title' }, session.toUpperCase()),
-      session === 'am' ? copyPmButton() : null,
+      h('div', { class: 'session-head' },
+        h('h3', { class: 'session-title' }, session.toUpperCase()),
+        session === 'am' ? copyPmButton() : null),
       h('div', { class: 'sections' }, ...r.blocks),
       footer(r));
   };
