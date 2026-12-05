@@ -627,7 +627,7 @@ function areasScreen() {
   const add = () => {
     if (!cleanText(nameInput.value, 40)) return;
     if (ctx.engine.subscription?.plan === 'starter' && list.length >= 2) {
-      ui.error = 'The Starter plan includes two areas. Plans with more areas are coming soon.';
+      ui.error = 'Upgrade to Unlimited to add more areas.';
       render();
       return;
     }
@@ -641,9 +641,9 @@ function areasScreen() {
     h('section', { class: 'card list-card' },
       list.length ? null : h('p', { class: 'muted pad' }, 'No areas yet.'),
       ...list.map((a, i) => areaRow(a, i, list.length))),
+    errorLine(),
     h('form', { class: 'addrow', onsubmit: (e) => { e.preventDefault(); add(); } },
       h('div', { class: 'row-inline' }, nameInput, h('button', { class: 'btn', type: 'submit' }, 'Add'))),
-    errorLine(),
     h('p', { class: 'muted small' }, 'Removing an area hides it. Its past counts stay in old reports.'),
   );
 }
