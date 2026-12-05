@@ -426,7 +426,7 @@ ol, ul { margin: 0; padding-left: 1.3em; }
 .row-inline { display: flex; gap: 8px; align-items: stretch; }
 .row-inline > input { flex: 1; min-width: 0; }
 
-input[type="text"], input[type="number"], input[type="date"] {
+input[type="text"], input[type="email"], input[type="number"], input[type="date"] {
   appearance: none;
   width: 100%;
   min-height: 44px;
