@@ -700,3 +700,38 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* Full-width buttons that sit directly on a screen: stretch between the side margins. */
 .screen > .btn { width: auto; align-self: stretch; box-sizing: border-box; }
+
+/* MARK: Desktop dashboard shell (wide screens only; phones never see these) */
+.shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); grid-template-rows: auto 1fr; min-height: 100vh; background: var(--bg); }
+.shell-header {
+  grid-column: 1 / -1;
+  position: sticky; top: 0; z-index: 10;
+  display: flex; align-items: center; gap: 14px;
+  height: 56px; padding: 0 18px;
+  background: var(--card); border-bottom: 0.5px solid var(--line);
+}
+.shell-header .logo { width: 28px; height: 28px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-weight: 800; }
+.shell-header .brand { font-weight: 700; font-size: 15px; }
+.shell-header .crumb { color: var(--muted); font-size: 13px; }
+.shell-header .spacer { flex: 1; }
+.shell-header .btn { min-height: 34px; font-size: 14px; padding: 0 12px; border: 1px solid var(--line); }
+.shell-side {
+  background: var(--card); border-right: 0.5px solid var(--line);
+  padding: 14px 10px; position: sticky; top: 56px; height: calc(100vh - 56px); overflow-y: auto;
+  display: flex; flex-direction: column; gap: 2px;
+}
+.nav-h { margin: 16px 10px 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.nav-h:first-child { margin-top: 4px; }
+.nav-item {
+  appearance: none; border: 0; background: none; text-align: left;
+  min-height: 36px; padding: 0 12px; border-radius: 8px;
+  font-size: 15px; font-weight: 500; color: var(--text); cursor: pointer;
+}
+.nav-item:hover { background: var(--fill); }
+.nav-item.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.shell-main { min-width: 0; }
+.shell-main .screen { max-width: 980px; margin: 0; padding: 22px 28px 60px; gap: 14px; }
+.shell-main .screen > * { margin-left: 0 !important; margin-right: 0 !important; }
+.shell .navbar, .shell .topbar > button:first-child { display: none !important; }
+.shell .topbar { margin: 0 !important; position: static; background: none; backdrop-filter: none; border-bottom: 0; padding: 0; min-height: 0; }
+.shell .title { display: none; }

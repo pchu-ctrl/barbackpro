@@ -104,7 +104,7 @@ export function init({ store, engine }) {
   });
   ctx.store = store;
   ctx.engine = engine;
-  ui.view = engine.isMember ? 'count' : 'home';
+  ui.view = engine.isMember ? (isDesktop() ? 'reports' : 'count') : 'home';
   const invite = readInvite();
   if (invite) {
     if (engine.isMember) clearInviteHash();
@@ -115,6 +115,7 @@ export function init({ store, engine }) {
   }
 
   store.subscribe(refresh);
+  window.matchMedia('(min-width: 900px)').addEventListener('change', () => render());
   engine.subscribe(() => {
     if (engine.isMember && engine.status === STATUS.INVALID && ui.view === 'count') {
       ui.view = 'newcode';
@@ -180,7 +181,8 @@ function render() {
     owner: ownerScreen,
     business: businessScreen,
   };
-  $('#app').replaceChildren(screens[ui.view]());
+  const page = screens[ui.view]();
+  $('#app').replaceChildren(isDesktop() && ctx.engine.isMember ? desktopShell(page) : page);
 
   if (member && ui.view === 'count' && !store.state.userName) openNameSheet();
   if (ui.focus) {
@@ -191,6 +193,40 @@ function render() {
       el.select?.();
     }
   }
+}
+
+// MARK: - Desktop dashboard shell
+
+const isDesktop = () => window.matchMedia('(min-width: 900px)').matches;
+
+/** Wide screens: a fixed sidebar and a header with the logo. The page sits to the right. */
+function desktopShell(page) {
+  const { store, engine } = ctx;
+  const last7 = Array.from({ length: 7 }, (_, i) => addDays(localDay(), i - 6));
+  const item = (label, active, onclick) => h('button', { class: `nav-item${active ? ' on' : ''}`, onclick }, label);
+  const section = (label) => h('h4', { class: 'nav-h' }, label);
+  const showArea = (id) => { ui.view = 'count'; setArea(id); };
+  return h('div', { class: 'shell' },
+    h('header', { class: 'shell-header' },
+      h('div', { class: 'logo', 'aria-hidden': 'true' }, 'B'),
+      h('div', { class: 'brand' }, 'Bar Back Pro'),
+      h('span', { class: 'crumb' }, store.state.businessName || 'Business'),
+      h('div', { class: 'spacer' }),
+      h('button', { class: `pill ${engine.status}`, onclick: () => go('business') }, statusText()),
+      h('button', { class: 'btn', onclick: () => exportReport(last7) }, 'Export Excel')),
+    h('nav', { class: 'shell-side', 'aria-label': 'Main' },
+      section('Overview'),
+      item('Reports', ui.view === 'reports', () => go('reports')),
+      section('Counts'),
+      ...store.areaList.map((a) => item(a.name, ui.view === 'count' && ui.area === a.id, () => showArea(a.id))),
+      section('Business'),
+      item('Deliveries', ui.view === 'count' && ui.area === 'delivered', () => showArea('delivered')),
+      item('Sales', ui.view === 'count' && ui.area === 'sales', () => showArea('sales')),
+      section('Manage'),
+      item('Products', ui.view === 'beers', () => go('beers')),
+      item('Areas', ui.view === 'areas', () => go('areas')),
+      item('Business & Code', ui.view === 'business', () => go('business'))),
+    h('div', { class: 'shell-main' }, page));
 }
 
 function screen(...children) {
