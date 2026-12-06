@@ -906,3 +906,27 @@ input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* MARK: Setup checklist and team code. A narrow, centred column with room to breathe. */
+.setup { display: flex; flex-direction: column; gap: 14px; padding-top: 8vh; max-width: 420px; width: 100%; margin: 0 auto !important; }
+.setup-kicker { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+.setup .big-title { margin-top: -6px; }
+.setup-list { list-style: none; padding: 0; margin: 10px 0 4px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+.setup-step { display: flex; align-items: center; gap: 12px; padding: 14px 16px; color: var(--faint); transition: color 300ms var(--ease); }
+.setup-step + .setup-step { border-top: 1px solid var(--line); }
+.setup-step.active, .setup-step.done { color: var(--text); }
+.setup-mark { width: 20px; height: 20px; border-radius: 50%; flex: none; display: grid; place-items: center; border: 1.5px solid var(--line); }
+.setup-step.active .setup-mark { border-color: var(--accent-soft); border-top-color: var(--accent); animation: spin 800ms linear infinite; }
+.setup-step.done .setup-mark { background: var(--primary); border-color: var(--primary); color: var(--accent-ink); }
+.setup-step.just .setup-mark { animation: pop 260ms var(--ease) both; }
+.setup-done { display: flex; flex-direction: column; gap: 14px; animation: screen-in 300ms var(--ease) both; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes pop { from { transform: scale(0.6); opacity: 0; } to { transform: none; opacity: 1; } }
+
+.code-panel { border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 8px; }
+.code-label { font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.code-panel .code-big { font-family: var(--mono); background: var(--accent-soft); color: var(--accent); font-size: 19px; }
+.copy-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.copy-row .btn { min-height: 42px; font-size: 14px; }
+.btn.copied { color: var(--accent); border-color: var(--accent); }
+.setup > .btn.primary { margin-top: 6px; }

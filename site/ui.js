@@ -66,6 +66,7 @@ const ICON_PATHS = {
   down: ['M6 9l6 6 6-6'],
   x: ['M18 6L6 18', 'M6 6l12 12'],
   copy: ['M9 9h11v11H9z', 'M5 15V5h10'],
+  check: ['M5 12.5l4.5 4.5L19 7.5'],
 };
 
 export function icon(name, size = 20) {
@@ -75,7 +76,7 @@ export function icon(name, size = 20) {
   s.setAttribute('height', size);
   s.setAttribute('fill', 'none');
   s.setAttribute('stroke', 'currentColor');
-  s.setAttribute('stroke-width', name === 'dots' ? '3' : '2');
+  s.setAttribute('stroke-width', name === 'dots' ? '3' : name === 'check' ? '2.25' : '1.6');
   s.setAttribute('stroke-linecap', 'round');
   s.setAttribute('stroke-linejoin', 'round');
   s.setAttribute('aria-hidden', 'true');
@@ -102,10 +103,79 @@ async function startTrial(name) {
   return code;
 }
 
+const SETUP_STEPS = [
+  'Creating your business',
+  'Starting your 30-day free trial',
+  'Making you the owner',
+  'Generating your team code',
+];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/**
+ * Creates the business on a calm checklist screen instead of jumping straight to the code.
+ * The real work runs at once; each step is shown for a moment so the person sees what happened.
+ * Returns true when the business was created.
+ */
+async function runSetup(name) {
+  ui.setup = { name, done: 0 };
+  ui.creating = true;
+  ui.error = '';
+  ui.view = 'setup';
+  render();
+  const work = startTrial(name);
+  work.catch(() => {}); // Handled below; stops an unhandled-rejection warning while the steps play.
+  const pause = reducedMotion() ? 120 : 650;
+  try {
+    for (let i = 0; i < SETUP_STEPS.length; i++) {
+      await sleep(pause);
+      if (i === 1) ui.createdCode = await work; // The trial and the owner exist once this returns.
+      ui.setup.done = i + 1;
+      render();
+    }
+    ui.createdMode = 'new';
+    await sleep(pause);
+    ui.setup.ready = true;
+    render();
+    return true;
+  } catch (err) {
+    ui.error = err instanceof SyncError && err.kind === 'offline'
+      ? 'No connection. Connect to the internet to create a business.'
+      : `Couldn't create the business. ${messageFor(err)}`;
+    ui.setup = null;
+    ui.view = 'name';
+    render();
+    return false;
+  } finally {
+    ui.creating = false;
+  }
+}
+
+function setupScreen() {
+  const s = ui.setup ?? { name: '', done: SETUP_STEPS.length, ready: true };
+  const row = (label, i) => {
+    const state = i < s.done ? 'done' : i === s.done ? 'active' : 'todo';
+    return h('li', { class: `setup-step ${state}${i === s.done - 1 && !s.ready ? ' just' : ''}` },
+      h('span', { class: 'setup-mark', 'aria-hidden': 'true' }, state === 'done' ? icon('check', 14) : null),
+      h('span', {}, label));
+  };
+  return screen(
+    h('section', { class: 'setup' },
+      h('p', { class: 'setup-kicker' }, s.ready ? 'All set' : 'Setting up'),
+      h('h2', { class: 'big-title' }, s.name || 'Your business'),
+      h('ol', { class: 'setup-list', 'aria-live': 'polite' }, ...SETUP_STEPS.map(row)),
+      s.ready
+        ? h('div', { class: 'setup-done' },
+          h('p', { class: 'muted' }, 'Your trial runs for 30 days. No card needed until you choose a plan.'),
+          h('button', { class: 'btn primary big', onclick: () => go('created') }, 'Continue'))
+        : null),
+  );
+}
+
 /** Owners see how long the trial has left, and a way to choose a plan. Not shown to the team. */
 function trialBanner() {
   const sub = ctx.engine?.subscription;
-  if (!currentUser() || !ctx.engine?.isMember || ui.view === 'business') return null;
+  if (!currentUser() || !ctx.engine?.isMember || ['business', 'setup', 'created'].includes(ui.view)) return null;
   if (!sub || sub.status !== 'trialing' || !sub.trial_ends_at) return null;
   const days = Math.max(0, Math.ceil((new Date(sub.trial_ends_at) - new Date()) / 86400000));
   return h('button', { class: 'banner trial-banner', onclick: () => go('business') },
@@ -138,14 +208,7 @@ export function init({ store, engine }) {
     const pending = readPending();
     if (pending && currentUser() && !engine.isMember) {
       clearPending();
-      try {
-        ui.createdCode = await startTrial(pending);
-        ui.createdMode = 'new';
-        ui.view = 'created';
-      } catch (err) {
-        ui.error = `Couldn't start your trial. ${messageFor(err)}`;
-        ui.view = 'name';
-      }
+      await runSetup(pending);
     }
     // Signed in on a device that has this business: make the signed-in person its owner, no extra step.
     if (await claimIfOwnerless() && ui.view === 'owner') ui.view = 'business';
@@ -222,6 +285,7 @@ function render() {
   const screens = {
     home: welcomeScreen,
     name: nameScreen,
+    setup: setupScreen,
     created: createdScreen,
     join: joinScreen,
     newcode: newCodeScreen,
@@ -240,7 +304,8 @@ function render() {
   const screenKey = ui.view === 'count' ? `count:${ui.area}` : ui.view;
   if (screenKey !== lastScreenKey) page.classList.add('enter');
   lastScreenKey = screenKey;
-  $('#app').replaceChildren(isDesktop() && ctx.engine.isMember ? desktopShell(page) : page);
+  const focused = ['setup', 'created'].includes(ui.view); // Setup stays full screen, without the dashboard around it.
+  $('#app').replaceChildren(isDesktop() && ctx.engine.isMember && !focused ? desktopShell(page) : page);
 
   if (member && ui.view === 'count' && !store.state.userName) openNameSheet();
   if (ui.focus) {
@@ -401,24 +466,8 @@ function nameScreen() {
       go('owner');
       return;
     }
-    busy(button, 'Creating…');
-    ui.creating = true;
-    try {
-      const code = await startTrial(name);
-      ui.creating = false;
-      ui.createdCode = code;
-      ui.createdMode = 'new';
-      ui.error = '';
-      ui.view = 'created';
-      render();
-    } catch (err) {
-      ui.creating = false;
-      unbusy(button);
-      ui.error = err instanceof SyncError && err.kind === 'offline'
-        ? 'No connection. Connect to the internet to create a business.'
-        : `Couldn't create the business. ${messageFor(err)}`;
-      render();
-    }
+    busy(button, 'Starting…');
+    await runSetup(name);
   });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !button.disabled) button.click();
@@ -437,28 +486,31 @@ function nameScreen() {
 function createdScreen() {
   const code = ui.createdCode;
   const rotated = ui.createdMode === 'rotated';
+  const copyBtn = (label, text, done) => h('button', {
+    class: 'btn', onclick: async (e) => {
+      const btn = e.currentTarget;
+      const ok = await copyText(text);
+      btn.replaceChildren(icon(ok ? 'check' : 'x', 16), ok ? ` ${done}` : ' Copy failed');
+      btn.classList.toggle('copied', ok);
+    },
+  }, icon('copy', 16), ` ${label}`);
   return screen(
-    navBar(rotated ? 'New code' : 'Your master code'),
-    h('h2', { class: 'big-title' }, rotated ? 'Share the new code' : 'Share this code with your team'),
-    h('p', { class: 'muted' }, rotated
-      ? 'The old code no longer works. Every other phone will ask for this new code once. All beers and counts are kept.'
-      : 'Anyone who enters this code on their phone sees and changes the same counts. There is no sign-in.'),
-    h('div', { class: 'code-big', 'aria-label': 'Master code' }, formatCode(code)),
-    h('button', {
-      class: 'btn', onclick: async (e) => {
-        const ok = await copyText(formatCode(code));
-        e.currentTarget.textContent = ok ? 'Copied' : 'Copy failed';
-      },
-    }, icon('copy', 18), ' Copy Code'),
-    h('button', {
-      class: 'btn', onclick: async (e) => {
-        const ok = await copyText(inviteLink(code));
-        e.currentTarget.textContent = ok ? 'Invite link copied' : 'Copy failed';
-      },
-    }, icon('copy', 18), ' Copy Invite Link'),
-    h('p', { class: 'muted small' }, 'The invite link opens the app, asks for a name and joins the team. Send it to your team instead of the code.'),
-    h('p', { class: 'muted small' }, 'You can see this code again later under Business & Code.'),
-    h('button', { class: 'btn primary big', onclick: () => go('count') }, "I've saved it"),
+    rotated ? navBar('New code') : null,
+    h('section', { class: 'setup' },
+      h('p', { class: 'setup-kicker' }, rotated ? 'Code changed' : 'Last step'),
+      h('h2', { class: 'big-title' }, rotated ? 'Share the new code' : 'Invite your team'),
+      h('p', { class: 'muted' }, rotated
+        ? 'The old code no longer works. Every other phone will ask for this new code once. All beers and counts are kept.'
+        : 'Your team joins with this code. They don\'t need an account, and everyone sees the same counts.'),
+      h('div', { class: 'code-panel' },
+        h('span', { class: 'code-label' }, 'Team code'),
+        h('div', { class: 'code-big', 'aria-label': 'Team code' }, formatCode(code))),
+      h('div', { class: 'copy-row' },
+        copyBtn('Copy code', formatCode(code), 'Code copied'),
+        copyBtn('Copy invite link', inviteLink(code), 'Link copied')),
+      h('p', { class: 'muted small' }, 'The invite link opens the app, asks for a name and joins the team. You can find the code again under Business & Code.'),
+      h('button', { class: 'btn primary big', onclick: () => go(isDesktop() ? 'reports' : 'count') },
+        rotated ? 'Done' : 'Go to my dashboard')),
   );
 }
 
