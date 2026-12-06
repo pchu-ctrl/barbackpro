@@ -1,9 +1,9 @@
 # DRAFT Privacy Policy: BarBack Pro
 *Draft for review only. Not legal advice. Fill in the square brackets.*
 
-**Last updated:** [date]
+**Last updated:** December 6, 2026
 
-This policy explains what information BarBack Pro uses, why, and how it is protected. BarBack Pro is run by Chumak Consulting ("we", "us").
+This policy explains what information BarBack Pro uses, why, and how it is protected. BarBack Pro is run by Chumak Consulting, based in Ontario, Canada ("we", "us").
 
 ## What we collect
 - **Business information:** the business name, the list of beers, wine and liquor, and the counts and sales entered for each area and day.
@@ -21,7 +21,7 @@ We do not collect your location, contacts, photos or browsing history. We do not
 
 ## Where it is stored
 - **On your device:** a copy of your business's beers and counts, so the app works without a connection. Clearing the site's data on that device removes this copy. Your data remains on our servers.
-- **On our servers:** the business data is stored with [Supabase] and the website is hosted with [Cloudflare]. Both are used under their own data processing terms.
+- **On our servers:** the business data is stored with Supabase and the website is hosted with Cloudflare. Both are used under their own data processing terms.
 - **Payments:** handled by Stripe, under Stripe's privacy policy.
 
 ## Who we share it with
@@ -29,7 +29,7 @@ We share information only with the service providers above, and only as needed t
 
 ## How long we keep it
 - Business data is kept while the business has an active plan or trial.
-- After a plan ends, data is kept for [90] days so the business can export it, then deleted.
+- After a plan ends, data is kept for 90 days so the business can export it, then deleted.
 - You can ask us to delete a business and its data at any time.
 
 ## Security
@@ -38,13 +38,13 @@ Access to business data is only possible with the business's master code or a si
 ## Your choices
 - You can export your counts to Excel at any time.
 - You can remove a team member's device by rotating the business code. The old code stops working.
-- To ask for access, a correction or deletion, email [contact email].
+- To ask for access, a correction or deletion, email paulwchumak@gmail.com.
 
 ## Children
-BarBack Pro is for businesses and their staff, and is not intended for anyone under [18].
+BarBack Pro is for businesses and their staff, and is not intended for anyone under 18.
 
 ## Changes to this policy
 We will tell you about material changes by email or in the app before they take effect.
 
 ## Contact
-[contact email]
+paulwchumak@gmail.com
