@@ -940,3 +940,5 @@ input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px 
 /* Phone fixes: report cards sit inside the grid's margins; the setup column keeps its side margins. */
 .report-grid > .card { margin-left: 0; margin-right: 0; }
 .screen > .setup { box-sizing: border-box; max-width: 452px; padding-left: 16px; padding-right: 16px; }
+.signed-in { margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--line); }
+.signed-in .linkish { padding: 0; font-size: inherit; }

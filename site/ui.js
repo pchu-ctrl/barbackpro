@@ -657,7 +657,7 @@ function newCodeScreen() {
         ctx.engine.leaveBusiness();
         go('home');
       },
-    }, 'Disconnect This Phone'),
+    }, 'Remove This Device'),
   );
 }
 
@@ -1265,13 +1265,66 @@ const PLAN_PRICES = {
   unlimited: { month: '$25 a month', year: '$250 a year' },
 };
 
-/** Choose a plan (owner only). Opens Stripe Checkout, or Stripe's billing page for a paid plan. */
-function planPicker(code, sub) {
-  if (!currentUser()) {
-    return h('div', {},
-      h('p', { class: 'muted small' }, 'Sign in as the owner to choose a plan or manage billing.'),
-      h('button', { class: 'btn', onclick: openOwner }, 'Owner sign-in'));
+/**
+ * Which billing case a business is in:
+ *  - 'billing': a Stripe subscription exists, so changes go through Stripe's billing page.
+ *  - 'included': a paid plan with no Stripe subscription (businesses from before billing started).
+ *  - 'choose': on the free trial or locked, so the owner picks a plan.
+ * `billing` comes from the server; older servers don't send it, so fall back to the plan name.
+ */
+function billingCase(sub) {
+  if (!sub) return 'choose';
+  const paid = sub.plan === 'starter' || sub.plan === 'unlimited';
+  if (sub.status === 'locked' || !paid) return 'choose';
+  if (sub.billing === false) return 'included';
+  return 'billing';
+}
+
+/** Is the signed-in person this business's owner? null while that's still being checked. */
+function ownsThisBusiness() {
+  if (!currentUser()) return false;
+  if (!ui.owner.loaded) return null;
+  return ui.owner.businesses.some((b) => b.id === ctx.store.state.businessId);
+}
+
+/** The Plan card: status for everyone, plan choices and billing for the owner only. */
+function planSection(code, sub) {
+  const user = currentUser();
+  const owner = ownsThisBusiness();
+  const kind = billingCase(sub);
+  const signOutLink = h('button', {
+    class: 'linkish', onclick: async () => {
+      await signOut();
+      ui.owner = { businesses: [], sent: '', error: '', loaded: false };
+      render();
+    },
+  }, 'Sign out');
+  const signedInLine = user
+    ? h('p', { class: 'muted small signed-in' }, `Signed in as ${user.email} · `, signOutLink)
+    : null;
+
+  let body;
+  if (!user) {
+    body = [
+      h('p', { class: 'muted small' }, 'Only the business owner can choose a plan or manage billing. Your team never needs to sign in.'),
+      h('button', { class: 'btn', onclick: openOwner }, 'Owner sign-in'),
+    ];
+  } else if (owner === false) {
+    body = [h('p', { class: 'muted small' }, 'This account doesn\'t own this business. Sign out and sign in with the owner\'s email to manage the plan.')];
+  } else if (kind === 'included') {
+    body = [h('p', { class: 'muted small' }, 'This business was set up before paid plans started, so the plan is included at no charge. Nothing to manage.')];
+  } else {
+    body = [planPicker(code, kind)];
   }
+  return h('section', { class: 'card form-card' },
+    h('h2', {}, 'Plan'),
+    h('p', {}, planText(sub)),
+    ...body,
+    signedInLine);
+}
+
+/** Plan buttons for the owner. Opens Stripe Checkout, or Stripe's billing page once a subscription exists. */
+function planPicker(code, kind) {
   let interval = ui.billingInterval ?? 'month';
   const error = h('p', { class: 'banner danger', style: 'display:none' });
   const showError = (e) => { error.textContent = e.message; error.style.display = ''; };
@@ -1298,6 +1351,12 @@ function planPicker(code, sub) {
       button.disabled = false;
     }
   };
+  if (kind === 'billing') {
+    return h('div', { class: 'plan-picker' },
+      h('p', { class: 'muted small' }, 'Change your plan, cancel, or update your card in billing.'),
+      h('button', { class: 'btn', onclick: (e) => openPortal(e.currentTarget) }, 'Manage billing'),
+      error);
+  }
   const planButtons = [];
   const option = (plan, label) => {
     const b = h('button', { class: 'btn primary', onclick: () => startCheckout(plan, planButtons) },
@@ -1305,21 +1364,11 @@ function planPicker(code, sub) {
     planButtons.push(b);
     return b;
   };
-  const manage = h('button', { class: 'btn', onclick: (e) => openPortal(e.currentTarget) }, 'Manage billing');
-  // Once a paid plan is set up, changes go through Stripe's billing page.
-  const subscribed = (sub?.plan === 'starter' || sub?.plan === 'unlimited') && sub.status !== 'locked';
-  if (subscribed) {
-    return h('div', { class: 'plan-picker' },
-      h('p', { class: 'muted small' }, 'Change your plan, cancel, or update your card in billing.'),
-      manage,
-      error);
-  }
   return h('div', { class: 'plan-picker' },
     segmented([{ id: 'month', label: 'Monthly' }, { id: 'year', label: 'Yearly' }], interval, (id) => { ui.billingInterval = id; render(); }),
     option('starter', 'Starter'),
     option('unlimited', 'Unlimited'),
     h('p', { class: 'muted small' }, 'Starter covers two areas. Unlimited covers any number. Your trial keeps running until the first charge.'),
-    manage,
     error);
 }
 
@@ -1334,6 +1383,7 @@ function planText(sub) {
     return `${names[sub.plan]} plan. Free trial until ${fmt(sub.trial_ends_at)}, then billing starts.`;
   }
   if (paid && sub.status === 'active') {
+    if (sub.billing === false) return `${names[sub.plan]} plan, included.`;
     return `${names[sub.plan]} plan${sub.current_period_end ? `. Renews ${fmt(sub.current_period_end)}.` : '.'}`;
   }
   if (sub.status === 'trialing' && sub.trial_ends_at) {
@@ -1355,10 +1405,12 @@ function openOwner() {
 async function loadOwnerData() {
   if (!currentUser()) {
     ui.owner.businesses = [];
+    ui.owner.loaded = false;
     return;
   }
   try {
     ui.owner.businesses = (await ownerRpc('my_businesses', {})) ?? [];
+    ui.owner.loaded = true;
   } catch (err) {
     ui.owner.error = friendlyOwnerError(err.message);
   }
@@ -1431,7 +1483,7 @@ function ownerScreen() {
   const claimButton = h('button', { class: 'btn primary big', onclick: claim }, 'Claim this business');
   const logout = async () => {
     await signOut();
-    ui.owner = { businesses: [], sent: '', error: '' };
+    ui.owner = { businesses: [], sent: '', error: '', loaded: false };
     render();
   };
 
@@ -1489,23 +1541,14 @@ function businessScreen() {
     h('section', { class: 'card form-card' },
       h('h2', {}, 'Business name'),
       nameInput,
-      h('p', { class: 'muted small' }, 'Shown at the top of the screen on every phone in your team.'),
+      h('p', { class: 'muted small' }, 'Shown at the top of the screen on every device in your team.'),
     ),
     h('section', { class: 'card form-card' },
       h('h2', {}, 'Your name'),
       userInput,
-      h('p', { class: 'muted small' }, 'Saved with the counts you enter on this phone, so your team can see who counted what.'),
+      h('p', { class: 'muted small' }, 'Saved with the counts you enter on this device, so your team can see who counted what.'),
     ),
-    h('section', { class: 'card form-card' },
-      h('h2', {}, 'Plan'),
-      h('p', {}, planText(engine.subscription)),
-      planPicker(s.code, engine.subscription),
-    ),
-    h('section', { class: 'card form-card' },
-      h('h2', {}, 'Owner account'),
-      h('p', { class: 'muted small' }, currentUser() ? `Signed in as ${currentUser().email}.` : 'Sign in to manage billing and the team. Team members don\'t need to sign in.'),
-      h('button', { class: 'btn', onclick: openOwner }, currentUser() ? 'Manage owner account' : 'Owner sign-in'),
-    ),
+    planSection(s.code, engine.subscription),
     h('section', { class: 'card form-card' },
       h('h2', {}, 'Invite link'),
       h('button', {
@@ -1559,15 +1602,16 @@ function businessScreen() {
       h('button', {
         class: 'btn danger', onclick: async () => {
           const ok = await confirmDialog({
-            title: 'Disconnect this phone?',
-            body: 'Counts on this phone that haven\'t uploaded won\'t be sent. The beers and counts stay on this phone until you set up or join a business.',
-            action: 'Disconnect', danger: true,
+            title: `Remove this device from ${s.businessName || 'this business'}?`,
+            body: 'This device stops syncing and forgets the team code. Nothing is deleted for the rest of your team. Any counts on this device that haven\'t synced yet won\'t be sent.',
+            action: 'Remove Device', danger: true,
           });
           if (!ok) return;
           engine.leaveBusiness();
           go('home');
         },
-      }, 'Disconnect This Phone'),
+      }, 'Remove This Device'),
+      h('p', { class: 'muted small' }, 'Use this on a phone or computer that\'s being handed on, or shouldn\'t see your counts any more. To join again, enter the team code.'),
       h('button', {
         class: 'btn danger', onclick: async () => {
           const ok = await confirmDialog({
@@ -1584,7 +1628,7 @@ function businessScreen() {
           }
         },
       }, 'Delete Business'),
-      h('p', { class: 'muted small' }, 'Permanently deletes this business, its beer list and all counts from the server and from this phone. Other phones lose access.'),
+      h('p', { class: 'muted small' }, 'Permanently deletes this business, its beer list and all counts from the server and from this device. Other devices lose access.'),
     ),
     errorLine(),
   );

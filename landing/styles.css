@@ -57,7 +57,7 @@ body::before {
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background-image: url("img/doodle-tile.svg?v=20261206b");
+  background-image: url("img/doodle-tile.svg?v=20261206c");
   background-size: 160px 160px;
   opacity: 0.05;
   -webkit-mask-image: radial-gradient(ellipse at center, transparent 0%, transparent 30%, #000 85%);
@@ -154,27 +154,27 @@ h1 { font-size: clamp(32px, 5.2vw, 52px); line-height: 1.08; font-weight: 500; l
 .cta-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
 .fine { margin-top: 16px; font-size: 13px; color: var(--muted); max-width: 34em; }
 
-/* Phone frame with the screenshots cross-fading. */
+/* Phone frame with the screenshots cross-fading. The first screenshot sets the height, so the
+   frame always matches the screenshots' shape and nothing is cropped. */
 .phone {
   justify-self: center;
-  width: min(290px, 78vw);
-  aspect-ratio: 9 / 19.5;
-  padding: 9px;
-  border-radius: 44px;
+  width: min(270px, 74vw);
+  padding: 8px;
+  border-radius: 40px;
   background: #0f1a19;
   border: 1px solid var(--line);
   box-shadow: 0 30px 70px -20px rgba(11, 53, 51, 0.35);
 }
-.screen-stack { position: relative; width: 100%; height: 100%; border-radius: 35px; overflow: hidden; background: var(--card); }
+.screen-stack { position: relative; border-radius: 32px; overflow: hidden; background: var(--card); }
 .screen-stack img {
   position: absolute;
   inset: 0;
   width: 100%;
-  height: 100%;
-  object-fit: cover;
+  height: auto;
   opacity: 0;
   transition: opacity 0.8s ease;
 }
+.screen-stack img:first-child { position: relative; }
 .screen-stack img.on { opacity: 1; }
 
 .steps, .pricing { padding-top: 56px; padding-bottom: 56px; border-top: 1px solid var(--line); }
