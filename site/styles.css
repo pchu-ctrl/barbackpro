@@ -468,7 +468,7 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   width: 120px;
   height: 120px;
   border-radius: 27px;
-  box-shadow: 0 12px 28px rgba(217, 120, 14, 0.30), 0 1px 3px rgba(0, 0, 0, 0.15);
+  box-shadow: 0 14px 30px -8px rgba(11, 53, 51, 0.35), 0 1px 2px rgba(0, 0, 0, 0.10);
   animation: logo-in 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both, logo-float 6s ease-in-out 1s infinite;
 }
 .brand { margin-top: 14px; font-size: 26px; font-weight: 500; letter-spacing: -0.01em; animation: fade-up 0.8s 0.15s both; }
@@ -615,7 +615,7 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .legend { list-style: none; padding: 0; margin: 0; width: 100%; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
 .legend li { display: flex; align-items: center; gap: 8px; }
 .legend-name { flex: 1; }
-.chip { width: 12px; height: 12px; border-radius: 3px; display: inline-block; flex: none; }
+.swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; flex: none; }
 
 .var-chart { display: flex; flex-direction: column; gap: 10px; }
 .var-head { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; gap: 8px; }
@@ -936,3 +936,7 @@ input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px 
 .menu-item, .banner, .pill, .chip, .datepick, .tot, .counter input, .var-value, .segmented button,
 .segmented button.on, .code-big, .tile-value, .chart-big, .big-intro, .tagline, .setup-step { font-weight: 400; }
 .tile-value, .chart-big { letter-spacing: -0.02em; }
+
+/* Phone fixes: report cards sit inside the grid's margins; the setup column keeps its side margins. */
+.report-grid > .card { margin-left: 0; margin-right: 0; }
+.screen > .setup { box-sizing: border-box; max-width: 452px; padding-left: 16px; padding-right: 16px; }

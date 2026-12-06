@@ -146,7 +146,7 @@ export function pieChart(slices) {
   );
 
   const legend = htmlEl('ul', { class: 'legend' }, ...slices.map((s) => htmlEl('li', {},
-    htmlEl('span', { class: 'chip', style: `background:${s.color}` }),
+    htmlEl('span', { class: 'swatch', style: `background:${s.color}` }),
     htmlEl('span', { class: 'legend-name', text: s.label }),
     htmlEl('span', { class: 'mono muted', text: `${s.value} · ${Math.round((s.value / total) * 100)}%` }))));
   return htmlEl('div', { class: 'pie-wrap' }, svg, legend);
