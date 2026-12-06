@@ -57,7 +57,7 @@ body::before {
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background-image: url("img/doodle-tile.svg");
+  background-image: url("img/doodle-tile.svg?v=20261206b");
   background-size: 160px 160px;
   opacity: 0.05;
   -webkit-mask-image: radial-gradient(ellipse at center, transparent 0%, transparent 30%, #000 85%);
