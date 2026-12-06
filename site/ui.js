@@ -315,6 +315,8 @@ export async function init({ store, engine }) {
   render();
   try {
     if (await finishSignInFromUrl()) await afterSignIn();
+    // Signed in, but this device has no business (signed out of one, or set up elsewhere): find theirs.
+    else if (currentUser() && !engine.isMember && ui.view === 'home') await afterSignIn();
   } catch (err) {
     ui.auth.error = err.message;
     ui.view = 'signin';
