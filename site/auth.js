@@ -120,7 +120,7 @@ export async function ownerFunction(name, body) {
     body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(BILLING_ERRORS[data.error] ?? data.message ?? 'Something went wrong. Try again.');
+  if (!res.ok) throw new Error(data.message ?? BILLING_ERRORS[data.error] ?? 'Something went wrong. Try again.');
   return data;
 }
 
