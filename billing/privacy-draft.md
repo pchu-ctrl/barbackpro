@@ -1,5 +1,5 @@
 # DRAFT Privacy Policy: BarBack Pro
-*Draft for review only. Not legal advice. Fill in the square brackets.*
+*Draft for review only. Not legal advice.*
 
 **Last updated:** December 6, 2026
 

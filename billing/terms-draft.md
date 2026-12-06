@@ -1,5 +1,5 @@
 # DRAFT Terms of Service: BarBack Pro
-*Draft for review only. Not legal advice. Have a lawyer review before publishing. Fill in the square brackets.*
+*Draft for review only. Not legal advice. Have a lawyer review before publishing.*
 
 **Last updated:** December 6, 2026
 

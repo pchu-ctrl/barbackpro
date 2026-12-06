@@ -1,5 +1,5 @@
 # DRAFT Refund Policy: BarBack Pro
-*Draft for review only. Not legal advice. Fill in the square brackets.*
+*Draft for review only. Not legal advice.*
 
 - **Free trial:** no charge if you cancel before the trial ends.
 - **Monthly plans:** we don't refund the current month after it has been charged, but you can cancel any time and won't be charged again.
