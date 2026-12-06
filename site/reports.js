@@ -3,8 +3,14 @@
 import { tallyTotal, addDays, localDay, dayFromString } from './model.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const PALETTE = ['#0b5e58', '#14b8a6', '#5eead4', '#134e4a', '#99f6e4', '#7c8b8a'];
-const OTHER_COLOR = '#c9d1d0';
+// Chart colours follow the theme: deep to pale teal in light mode, muted teals in dark mode.
+const isDark = () => document.documentElement.dataset.theme === 'dark'
+  || (document.documentElement.dataset.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+const CHART = {
+  light: { palette: ['#0b5e58', '#14b8a6', '#5eead4', '#134e4a', '#99f6e4'], other: '#c9d1d0', gap: '#ffffff', done: '#0b5e58', partial: '#5eead4' },
+  dark: { palette: ['#2f9d92', '#1d6f68', '#6cc9bc', '#174e4a', '#a3ddd5'], other: '#3a4847', gap: '#121b1b', done: '#2f9d92', partial: '#1d6f68' },
+};
+const chartColors = () => CHART[isDark() ? 'dark' : 'light'];
 
 /**
  * Last `days` days ending on `endDay`.
@@ -72,9 +78,9 @@ export function weekData(store, endDay = localDay(), days = 7) {
 /** Top beers by bottles sold, with everything else grouped as "Other". */
 export function bestSellers(beers, top = 5) {
   const sorted = beers.filter((b) => b.sold > 0).sort((a, b) => b.sold - a.sold);
-  const shown = sorted.slice(0, top).map((b, i) => ({ label: b.name, value: b.sold, color: PALETTE[i] }));
+  const shown = sorted.slice(0, top).map((b, i) => ({ label: b.name, value: b.sold, color: chartColors().palette[i] }));
   const rest = sorted.slice(top).reduce((n, b) => n + b.sold, 0);
-  if (rest > 0) shown.push({ label: 'Other', value: rest, color: OTHER_COLOR });
+  if (rest > 0) shown.push({ label: 'Other', value: rest, color: chartColors().other });
   return shown;
 }
 
@@ -130,7 +136,7 @@ export function pieChart(slices) {
         `A ${inner} ${inner} 0 ${large} 0 ${c + inner * Math.cos(angle)} ${c + inner * Math.sin(angle)}`,
         'Z',
       ].join(' ');
-      svg.append(el('path', { d, fill: s.color, stroke: '#ffffff', 'stroke-width': 2 }));
+      svg.append(el('path', { d, fill: s.color, stroke: chartColors().gap, 'stroke-width': 2 }));
     }
     angle = end;
   }
@@ -182,7 +188,7 @@ export function dailyBars(dayRows) {
     const y = h - barH;
     const label = dayFromString(d.day).toLocaleDateString('en-US', { weekday: 'short' });
     if (d.sold > 0) {
-      svg.append(el('rect', { x, y, width: bw, height: Math.max(barH, 1), rx: 4, fill: d.complete ? '#0b5e58' : '#5eead4' }));
+      svg.append(el('rect', { x, y, width: bw, height: Math.max(barH, 1), rx: 4, fill: d.complete ? chartColors().done : chartColors().partial }));
     } else {
       svg.append(el('rect', { x, y: h - 2, width: bw, height: 2, rx: 1, fill: 'var(--faint)' }));
     }
