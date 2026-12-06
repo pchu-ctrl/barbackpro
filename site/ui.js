@@ -1148,7 +1148,7 @@ const PLAN_PRICES = {
 };
 
 /** Choose a plan (owner only). Opens Stripe Checkout, or Stripe's billing page for a paid plan. */
-function planPicker(code) {
+function planPicker(code, sub) {
   if (!currentUser()) {
     return h('div', {},
       h('p', { class: 'muted small' }, 'Sign in as the owner to choose a plan or manage billing.'),
@@ -1188,6 +1188,14 @@ function planPicker(code) {
     return b;
   };
   const manage = h('button', { class: 'btn', onclick: (e) => openPortal(e.currentTarget) }, 'Manage billing');
+  // Once a paid plan is set up, changes go through Stripe's billing page.
+  const subscribed = (sub?.plan === 'starter' || sub?.plan === 'unlimited') && sub.status !== 'locked';
+  if (subscribed) {
+    return h('div', { class: 'plan-picker' },
+      h('p', { class: 'muted small' }, 'Change your plan, cancel, or update your card in billing.'),
+      manage,
+      error);
+  }
   return h('div', { class: 'plan-picker' },
     segmented([{ id: 'month', label: 'Monthly' }, { id: 'year', label: 'Yearly' }], interval, (id) => { ui.billingInterval = id; render(); }),
     option('starter', 'Starter'),
@@ -1202,6 +1210,14 @@ function planText(sub) {
   if (!sub) return 'Checking your plan…';
   const names = { trial: 'Free trial', starter: 'Starter', unlimited: 'Unlimited' };
   if (sub.status === 'locked') return 'Your trial has ended. Counting is paused until a plan is active. Your data is kept.';
+  const fmt = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const paid = sub.plan === 'starter' || sub.plan === 'unlimited';
+  if (paid && sub.status === 'trialing' && sub.trial_ends_at) {
+    return `${names[sub.plan]} plan. Free trial until ${fmt(sub.trial_ends_at)}, then billing starts.`;
+  }
+  if (paid && sub.status === 'active') {
+    return `${names[sub.plan]} plan${sub.current_period_end ? `. Renews ${fmt(sub.current_period_end)}.` : '.'}`;
+  }
   if (sub.status === 'trialing' && sub.trial_ends_at) {
     const days = Math.max(0, Math.ceil((new Date(sub.trial_ends_at) - new Date()) / 86400000));
     return `Free trial: ${days} day${days === 1 ? '' : 's'} left.`;
@@ -1357,7 +1373,7 @@ function businessScreen() {
     h('section', { class: 'card form-card' },
       h('h2', {}, 'Plan'),
       h('p', {}, planText(engine.subscription)),
-      planPicker(s.code),
+      planPicker(s.code, engine.subscription),
     ),
     h('section', { class: 'card form-card' },
       h('h2', {}, 'Owner account'),
