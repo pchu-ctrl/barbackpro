@@ -423,9 +423,9 @@ function desktopShell(page) {
         h('div', { class: 'brand' }, 'BarBack Pro')),
       h('div', { class: 'shell-biz' }, store.state.businessName || 'Business'),
       h('div', { class: 'shell-actions' },
-        h('button', { class: `pill ${engine.status}`, onclick: () => go('business') }, statusText()),
         h('button', { class: 'btn', onclick: () => exportReport(last7) }, 'Export Excel'))),
     h('nav', { class: 'shell-side', 'aria-label': 'Main' },
+      syncPill(),
       section('Overview'),
       item('Reports', ui.view === 'reports', () => go('reports')),
       section('Counts'),
@@ -954,7 +954,7 @@ function countScreen() {
     h('header', { class: 'topbar' },
       h('button', { class: 'icon-btn', 'aria-label': 'Open sidebar', onclick: () => { ui.drawer = true; render(); } }, icon('menu', 22)),
       h('h1', { class: 'title' }, store.state.businessName || 'Beer Count'),
-      h('button', { class: `pill ${engine.status}`, onclick: () => go('business') }, statusText())),
+      h('span', { class: 'topbar-spacer', 'aria-hidden': 'true' })),
     engine.status === STATUS.LOCKED
       ? h('button', { class: 'banner danger', onclick: () => go('business') }, engine.isOwner
         ? 'Your trial has ended. Counts are saved on this device. Choose a plan to keep syncing.'
@@ -963,7 +963,7 @@ function countScreen() {
     ui.saveFailed
       ? h('p', { class: 'banner danger' }, 'Changes couldn\'t be saved on this phone. Free up some storage, then keep counting.')
       : null,
-    h('h2', { class: 'area-title' }, areaTitle(ui.area)),
+    wide ? h('h2', { class: 'area-title' }, areaTitle(ui.area)) : areaSwitcher(),
     dayBar(),
     daily || wide ? null : segmented(['am', 'pm'].map((s) => ({ id: s, label: s.toUpperCase() })), ui.session, (id) => {
       ui.session = id;
@@ -986,6 +986,7 @@ function sidebar() {
   const goTo = (view) => () => { ui.drawer = false; go(view); };
   return h('div', { class: 'scrim', onclick: close },
     h('aside', { class: 'drawer', 'aria-label': 'Sidebar', onclick: (e) => e.stopPropagation() },
+      syncPill(),
       h('h3', {}, 'Areas'),
       ...store.areaList.map((a) => item(a.name, null, ui.area === a.id, () => setArea(a.id))),
       h('button', { class: 'side-add', onclick: goTo('areas') }, 'Manage areas'),
@@ -1020,6 +1021,26 @@ function setArea(id) {
   if (id === 'sales') ui.session = 'pm';
   ui.drawer = false;
   render();
+}
+
+/** Sync status as a pill: at the top of the side panel, out of the way of long business names. */
+function syncPill() {
+  const { engine } = ctx;
+  return h('button', { class: `pill sync-pill ${engine.status}`, onclick: () => go('business') }, statusText());
+}
+
+/** Phone count screen: a row of every area (plus Deliveries and Sales) to switch between. */
+function areaSwitcher() {
+  const { store } = ctx;
+  const tab = (id, label) => h('button', {
+    class: `area-tab${ui.area === id ? ' on' : ''}`,
+    'aria-current': ui.area === id ? 'true' : null,
+    onclick: () => setArea(id),
+  }, label);
+  return h('nav', { class: 'area-switcher', 'aria-label': 'Areas' },
+    ...store.areaList.map((a) => tab(a.id, a.name)),
+    tab('delivered', 'Deliveries'),
+    tab('sales', 'Sales'));
 }
 
 function areaTitle(id) {

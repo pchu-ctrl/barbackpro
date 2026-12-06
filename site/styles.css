@@ -980,3 +980,46 @@ input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px 
 .pick-item.on { border-color: var(--accent); }
 .btn.small { min-height: 32px; padding: 0 12px; font-size: 13px; }
 .copy-pair > :only-child { grid-column: 1 / -1; }
+
+/* MARK: Sync status in the side panel, and the phone area switcher */
+.sync-pill {
+  display: block;
+  max-width: none;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 12px;
+}
+.sync-pill.synced { color: var(--ok); }
+.sync-pill.offline, .sync-pill.signedOut, .sync-pill.locked { color: var(--warn); }
+.sync-pill.error, .sync-pill.noAccess { color: var(--danger); }
+.topbar-spacer { display: block; width: 1px; }
+
+.area-switcher {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  margin: 4px -12px 10px;
+  padding: 2px 12px;
+}
+.area-switcher::-webkit-scrollbar { display: none; }
+.area-tab {
+  flex: 0 0 auto;
+  appearance: none;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.area-tab.on { background: var(--primary); color: var(--accent-ink); border-color: transparent; }
