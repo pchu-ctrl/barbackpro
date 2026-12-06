@@ -1197,7 +1197,7 @@ function reportsScreen() {
         pieChart(bestSellers(data.beers))),
       h('section', { class: 'card report-card' },
         h('h2', {}, 'Variance by beer'),
-        h('p', { class: 'muted small' }, 'Usage minus sales. Red means more was used than sold, green means less.'),
+        h('p', { class: 'muted small' }, 'Usage minus sales. Red means more was used than sold, teal means less.'),
         varianceBars(biggestVariances(data.beers))),
       h('section', { class: 'card report-card wide' },
         h('h2', {}, 'Bottles sold per day'),
