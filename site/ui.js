@@ -90,6 +90,19 @@ export function icon(name, size = 20) {
 
 // MARK: - Mounting, rendering
 
+/** Signed in, on a device that has the business's code: claims the business if nobody owns it yet. */
+async function claimIfOwnerless() {
+  const code = ctx.store?.state.code;
+  if (!currentUser() || !code) return false;
+  try {
+    await ownerRpc('claim_business', { code });
+    return true;
+  } catch {
+    // Already owned by someone else, or the code isn't valid. The owner screen shows the status.
+    return false;
+  }
+}
+
 export function init({ store, engine }) {
   ui.collapsed = loadCollapsed();
   loadSession().then(async () => {
@@ -99,6 +112,8 @@ export function init({ store, engine }) {
       ui.owner.error = err.message;
       ui.view = engine.isMember ? 'owner' : ui.view;
     }
+    // Signed in on a device that has this business: make the signed-in person its owner, no extra step.
+    if (await claimIfOwnerless() && ui.view === 'owner') ui.view = 'business';
     await loadOwnerData();
     refresh();
   });
