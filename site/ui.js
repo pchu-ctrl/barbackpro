@@ -9,7 +9,7 @@ import { dayReport, buildWorkbook } from './report.js';
 import { readBeerNames, planImport } from './importer.js';
 import { STATUS, MembershipError } from './sync.js';
 import { SyncError } from './api.js';
-import { loadSession, currentUser, sendSignInLink, finishSignInFromUrl, ownerRpc, signOut } from './auth.js';
+import { loadSession, currentUser, sendSignInLink, finishSignInFromUrl, ownerRpc, signOut, ownerFunction } from './auth.js';
 import { weekData, bestSellers, biggestVariances, pieChart, varianceBars, dailyBars } from './reports.js';
 
 const ctx = { store: null, engine: null };
@@ -1142,6 +1142,61 @@ function reportsScreen() {
 
 // MARK: - Plan
 
+const PLAN_PRICES = {
+  starter: { month: '$10 a month', year: '$100 a year' },
+  unlimited: { month: '$25 a month', year: '$250 a year' },
+};
+
+/** Choose a plan (owner only). Opens Stripe Checkout, or Stripe's billing page for a paid plan. */
+function planPicker(code) {
+  if (!currentUser()) {
+    return h('div', {},
+      h('p', { class: 'muted small' }, 'Sign in as the owner to choose a plan or manage billing.'),
+      h('button', { class: 'btn', onclick: openOwner }, 'Owner sign-in'));
+  }
+  let interval = ui.billingInterval ?? 'month';
+  const error = h('p', { class: 'banner danger', style: 'display:none' });
+  const showError = (e) => { error.textContent = e.message; error.style.display = ''; };
+  const busy = (buttons, on) => buttons.forEach((b) => { b.disabled = on; });
+  const startCheckout = async (plan, buttons) => {
+    error.style.display = 'none';
+    busy(buttons, true);
+    try {
+      const { url } = await ownerFunction('create-checkout', { code, plan, interval });
+      location.href = url;
+    } catch (e) {
+      showError(e);
+      busy(buttons, false);
+    }
+  };
+  const openPortal = async (button) => {
+    error.style.display = 'none';
+    button.disabled = true;
+    try {
+      const { url } = await ownerFunction('customer-portal', { code });
+      location.href = url;
+    } catch (e) {
+      showError(e);
+      button.disabled = false;
+    }
+  };
+  const planButtons = [];
+  const option = (plan, label) => {
+    const b = h('button', { class: 'btn primary', onclick: () => startCheckout(plan, planButtons) },
+      `${label}: ${PLAN_PRICES[plan][interval]}`);
+    planButtons.push(b);
+    return b;
+  };
+  const manage = h('button', { class: 'btn', onclick: (e) => openPortal(e.currentTarget) }, 'Manage billing');
+  return h('div', { class: 'plan-picker' },
+    segmented([{ id: 'month', label: 'Monthly' }, { id: 'year', label: 'Yearly' }], interval, (id) => { ui.billingInterval = id; render(); }),
+    option('starter', 'Starter'),
+    option('unlimited', 'Unlimited'),
+    h('p', { class: 'muted small' }, 'Starter covers two areas. Unlimited covers any number. Your trial keeps running until the first charge.'),
+    manage,
+    error);
+}
+
 /** Plain-language plan and trial status. */
 function planText(sub) {
   if (!sub) return 'Checking your plan…';
@@ -1302,7 +1357,7 @@ function businessScreen() {
     h('section', { class: 'card form-card' },
       h('h2', {}, 'Plan'),
       h('p', {}, planText(engine.subscription)),
-      h('button', { class: 'btn', disabled: true }, 'Choose a plan (coming soon)'),
+      planPicker(s.code),
     ),
     h('section', { class: 'card form-card' },
       h('h2', {}, 'Owner account'),

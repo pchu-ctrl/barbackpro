@@ -103,6 +103,27 @@ export async function ownerRpc(fn, body) {
   return text ? JSON.parse(text) : null;
 }
 
+const BILLING_ERRORS = {
+  already_subscribed: 'This business already has a paid plan. Use Manage billing to change it.',
+  not_owner: 'Only the owner can manage billing. Sign in with the owner email.',
+  invalid_code: 'That business code no longer works. Enter the new code first.',
+  plan_not_configured: 'Plans aren\'t set up yet. Try again later.',
+  no_billing_account: 'No paid plan yet, so there is no billing to manage.',
+};
+
+/** Calls one of the billing functions with the owner's sign-in. Returns its JSON or throws a readable error. */
+export async function ownerFunction(name, body) {
+  const token = await accessToken();
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/${name}`, {
+    method: 'POST',
+    headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(BILLING_ERRORS[data.error] ?? data.message ?? 'Something went wrong. Try again.');
+  return data;
+}
+
 export async function signOut() {
   await saveSession(null);
 }
