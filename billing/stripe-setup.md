@@ -1,16 +1,16 @@
-# Stripe setup (Bar Back Pro)
+# Stripe setup (BarBack Pro)
 
 Create these in Stripe (Product catalogue). USD. Use Stripe Tax if you want sales tax calculated automatically (check with an accountant).
 
 ## Products and prices
 
-### 1. Bar Back Pro — Starter
+### 1. BarBack Pro — Starter
 - Description: Up to two areas, unlimited team members.
 - Price A: $10.00 / month, recurring, monthly
 - Price B: $100.00 / year, recurring, yearly
 - Metadata: `plan=starter`, `max_areas=2`
 
-### 2. Bar Back Pro — Unlimited
+### 2. BarBack Pro — Unlimited
 - Description: Unlimited areas and team members.
 - Price C: $25.00 / month, recurring, monthly
 - Price D: $250.00 / year, recurring, yearly

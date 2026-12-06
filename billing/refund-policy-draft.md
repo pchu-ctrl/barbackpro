@@ -1,4 +1,4 @@
-# DRAFT Refund Policy: Bar Back Pro
+# DRAFT Refund Policy: BarBack Pro
 *Draft for review only. Not legal advice. Fill in the square brackets.*
 
 - **Free trial:** no charge if you cancel before the trial ends.

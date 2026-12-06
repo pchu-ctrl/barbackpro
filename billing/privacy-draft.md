@@ -1,9 +1,9 @@
-# DRAFT Privacy Policy: Bar Back Pro
+# DRAFT Privacy Policy: BarBack Pro
 *Draft for review only. Not legal advice. Fill in the square brackets.*
 
 **Last updated:** [date]
 
-This policy explains what information Bar Back Pro uses, why, and how it is protected. Bar Back Pro is run by [company name] ("we", "us").
+This policy explains what information BarBack Pro uses, why, and how it is protected. BarBack Pro is run by [company name] ("we", "us").
 
 ## What we collect
 - **Business information:** the business name, the list of beers, wine and liquor, and the counts and sales entered for each area and day.
@@ -41,7 +41,7 @@ Access to business data is only possible with the business's master code or a si
 - To ask for access, a correction or deletion, email [contact email].
 
 ## Children
-Bar Back Pro is for businesses and their staff, and is not intended for anyone under [18].
+BarBack Pro is for businesses and their staff, and is not intended for anyone under [18].
 
 ## Changes to this policy
 We will tell you about material changes by email or in the app before they take effect.

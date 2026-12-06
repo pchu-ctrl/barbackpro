@@ -1,10 +1,10 @@
-# DRAFT Terms of Service: Bar Back Pro
+# DRAFT Terms of Service: BarBack Pro
 *Draft for review only. Not legal advice. Have a lawyer review before publishing. Fill in the square brackets.*
 
 **Last updated:** [date]
 
 ## 1. About this service
-Bar Back Pro is an inventory counting service for bars and restaurants. Teams use it to count stock on their phones and computers, share counts through a business code or invite link, and export reports to Excel. The service is provided by [company name] ("we", "us").
+BarBack Pro is an inventory counting service for bars and restaurants. Teams use it to count stock on their phones and computers, share counts through a business code or invite link, and export reports to Excel. The service is provided by [company name] ("we", "us").
 
 ## 2. Accounts and access
 - The business owner signs in with an email address. Each business has one owner account for billing.

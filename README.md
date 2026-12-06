@@ -1,6 +1,6 @@
-# Bar Back Pro — web app
+# BarBack Pro — web app
 
-The phone-browser version of Bar Back Pro. It uses the same Supabase project and the
+The phone-browser version of BarBack Pro. It uses the same Supabase project and the
 same code-checked database functions as the iPhone and Android apps, so a business
 can mix all three (a phone can use the web app, the iPhone app and the Android app
 with the same master code).

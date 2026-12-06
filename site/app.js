@@ -13,7 +13,7 @@ async function start() {
       Object.assign(document.createElement('main'), { className: 'screen' }),
     );
     document.getElementById('app').firstChild.textContent =
-      'This browser can\'t save data on this phone, so Bar Back Pro can\'t start. Try Chrome or Safari, and turn off private browsing.';
+      'This browser can\'t save data on this phone, so BarBack Pro can\'t start. Try Chrome or Safari, and turn off private browsing.';
     console.error(err);
     return;
   }

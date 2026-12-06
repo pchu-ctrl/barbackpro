@@ -1,6 +1,6 @@
 {
-  "name": "Bar Back Pro",
-  "short_name": "Bar Back",
+  "name": "BarBack Pro",
+  "short_name": "BarBack",
   "description": "Count beer at your bar or restaurant and share the counts with your team. No sign-in.",
   "start_url": "./",
   "scope": "./",

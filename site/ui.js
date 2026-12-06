@@ -432,7 +432,7 @@ function welcomeScreen() {
   return screen(
     h('section', { class: 'home' },
       h('img', { class: 'logo', src: 'icon-512.png', alt: '', width: 120, height: 120 }),
-      h('h1', { class: 'brand' }, 'Bar Back Pro'),
+      h('h1', { class: 'brand' }, 'BarBack Pro'),
       h('p', { class: 'tagline' }, 'Effortless beer counts, synced across your team')),
     h('div', { class: 'stack home-actions' },
       h('button', { class: 'btn primary big', onclick: () => go('name') }, 'Start free trial'),
