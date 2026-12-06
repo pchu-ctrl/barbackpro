@@ -24,9 +24,34 @@ async function start() {
   requestPersistence();
   if (engine.isMember) engine.syncNow();
 
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js').catch((err) => console.error('Offline cache not available', err));
-  }
+  if ('serviceWorker' in navigator) watchForUpdates();
+}
+
+/**
+ * Keeps phones on the newest version. A home-screen app is usually resumed rather than reopened,
+ * so it checks for a new version each time it comes back to the front, and reloads once the new
+ * version has taken over. Counts are saved as they're typed, so the reload loses nothing.
+ */
+function watchForUpdates() {
+  const sw = navigator.serviceWorker;
+  const hadController = Boolean(sw.controller); // The very first install shouldn't reload the page.
+  let reloading = false;
+  sw.addEventListener('controllerchange', () => {
+    if (!hadController || reloading) return;
+    reloading = true;
+    const reload = () => location.reload();
+    // Don't pull the page out from under someone typing a count; wait until they leave the box.
+    const active = document.activeElement;
+    if (active && active.matches('input, textarea')) active.addEventListener('blur', reload, { once: true });
+    else reload();
+  });
+  sw.register('./sw.js', { updateViaCache: 'none' })
+    .then((reg) => {
+      const check = () => reg.update().catch(() => { /* offline: try again next time */ });
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+      setInterval(check, 30 * 60 * 1000);
+    })
+    .catch((err) => console.error('Offline cache not available', err));
 }
 
 start();
