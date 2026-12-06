@@ -9,7 +9,7 @@ import { dayReport, buildWorkbook } from './report.js';
 import { readBeerNames, planImport } from './importer.js';
 import { STATUS, MembershipError } from './sync.js';
 import { SyncError } from './api.js';
-import { loadSession, currentUser, sendSignInLink, finishSignInFromUrl, ownerRpc, signOut, ownerFunction } from './auth.js';
+import { loadSession, currentUser, sendSignInLink, finishSignInFromUrl, ownerRpc, signOut, ownerFunction, googleSignInUrl } from './auth.js';
 import { weekData, bestSellers, biggestVariances, pieChart, varianceBars, dailyBars } from './reports.js';
 
 const ctx = { store: null, engine: null };
@@ -1298,6 +1298,8 @@ function ownerScreen() {
     return screen(
       navBar('Owner account', null, done),
       h('p', { class: 'muted' }, 'The owner signs in to manage billing and the team. We email you a link, so there is no password.'),
+      h('button', { class: 'btn big', onclick: () => { location.href = googleSignInUrl(); } }, 'Continue with Google'),
+      h('p', { class: 'muted small center' }, 'or sign in with an email link, no password'),
       ui.owner.sent ? h('p', { class: 'card pad' }, `Check ${ui.owner.sent} for a sign-in link, and open it on this device.`) : null,
       h('label', { class: 'card form-card field' }, h('span', {}, 'Email'), emailInput),
       errorText,

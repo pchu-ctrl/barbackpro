@@ -40,6 +40,12 @@ export async function sendSignInLink(email) {
   }
 }
 
+/** Where to send the person to sign in with Google. Supabase brings them back here, signed in. */
+export function googleSignInUrl() {
+  const redirect = `${location.origin}${location.pathname}`;
+  return `${SUPABASE_URL}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirect)}`;
+}
+
 /** If the page was opened from a sign-in link, takes the tokens from the address and saves them. */
 export async function finishSignInFromUrl() {
   if (!location.hash.includes('access_token=')) return false;
