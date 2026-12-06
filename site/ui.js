@@ -90,6 +90,28 @@ export function icon(name, size = 20) {
 
 // MARK: - Mounting, rendering
 
+const PENDING_KEY = 'bbp-pending-business';
+const readPending = () => { try { return localStorage.getItem(PENDING_KEY); } catch { return null; } };
+const writePending = (name) => { try { localStorage.setItem(PENDING_KEY, name); } catch { /* private mode */ } };
+const clearPending = () => { try { localStorage.removeItem(PENDING_KEY); } catch { /* private mode */ } };
+
+/** Creates the business (the trial starts now) and makes the signed-in person its owner. */
+async function startTrial(name) {
+  const code = await ctx.engine.setUpNewBusiness(name);
+  await claimIfOwnerless();
+  return code;
+}
+
+/** Owners see how long the trial has left, and a way to choose a plan. Not shown to the team. */
+function trialBanner() {
+  const sub = ctx.engine?.subscription;
+  if (!currentUser() || !ctx.engine?.isMember || ui.view === 'business') return null;
+  if (!sub || sub.status !== 'trialing' || !sub.trial_ends_at) return null;
+  const days = Math.max(0, Math.ceil((new Date(sub.trial_ends_at) - new Date()) / 86400000));
+  return h('button', { class: 'banner trial-banner', onclick: () => go('business') },
+    `Free trial: ${days} day${days === 1 ? '' : 's'} left. Choose a plan`);
+}
+
 /** Signed in, on a device that has the business's code: claims the business if nobody owns it yet. */
 async function claimIfOwnerless() {
   const code = ctx.store?.state.code;
@@ -111,6 +133,19 @@ export function init({ store, engine }) {
     } catch (err) {
       ui.owner.error = err.message;
       ui.view = engine.isMember ? 'owner' : ui.view;
+    }
+    // Signed in after asking to start a trial: create the business now, from the name they gave.
+    const pending = readPending();
+    if (pending && currentUser() && !engine.isMember) {
+      clearPending();
+      try {
+        ui.createdCode = await startTrial(pending);
+        ui.createdMode = 'new';
+        ui.view = 'created';
+      } catch (err) {
+        ui.error = `Couldn't start your trial. ${messageFor(err)}`;
+        ui.view = 'name';
+      }
     }
     // Signed in on a device that has this business: make the signed-in person its owner, no extra step.
     if (await claimIfOwnerless() && ui.view === 'owner') ui.view = 'business';
@@ -197,6 +232,8 @@ function render() {
     business: businessScreen,
   };
   const page = screens[ui.view]();
+  const trial = trialBanner();
+  if (trial) page.prepend(trial);
   $('#app').replaceChildren(isDesktop() && ctx.engine.isMember ? desktopShell(page) : page);
 
   if (member && ui.view === 'count' && !store.state.userName) openNameSheet();
@@ -327,12 +364,12 @@ function welcomeScreen() {
       h('h1', { class: 'brand' }, 'Bar Back Pro'),
       h('p', { class: 'tagline' }, 'Effortless beer counts, synced across your team')),
     h('div', { class: 'stack home-actions' },
-      h('button', { class: 'btn primary big', onclick: () => go('name') }, 'Set up new business'),
+      h('button', { class: 'btn primary big', onclick: () => go('name') }, 'Start free trial'),
       h('button', { class: 'btn big', onclick: () => go('join') }, 'Join with a code')),
     h('section', { class: 'card how' },
       h('h2', {}, 'How it works'),
       h('ol', { class: 'steps-list' },
-        step('Set up and name your business. Copy the code and share it with your team. ', h('strong', {}, 'No sign-in required.')),
+        step('Sign in with email or Google and name your business. Copy the code and share it with your team. ', h('strong', {}, 'Free for 30 days, no card needed.')),
         step('Counts sync across every phone that uses the same code.'),
         step('Tap ', icon('dots', 16), ' in the top left, choose ', h('strong', {}, 'Edit Products'), ', then tap ', icon('download', 16), ' to import your beer list.'),
         step('If someone leaves the team, tap ', icon('dots', 16), ' in the top left, choose ', h('strong', {}, 'Business & Code'), ', then ', h('strong', {}, 'Rotate Code'), '. Share the new code with your team. All counts stay synced.'))),
@@ -346,14 +383,22 @@ function nameScreen() {
     type: 'text', maxlength: MAX_BUSINESS_NAME, placeholder: 'e.g. The Corner Tap',
     autocomplete: 'organization', enterkeyhint: 'done', 'aria-label': 'Business name',
   });
-  const button = h('button', { class: 'btn primary big', disabled: true }, 'Create Business');
+  const button = h('button', { class: 'btn primary big', disabled: true }, 'Start free trial');
   const update = () => { button.disabled = !cleanText(input.value, MAX_BUSINESS_NAME); };
   input.addEventListener('input', update);
   button.addEventListener('click', async () => {
+    const name = cleanText(input.value, MAX_BUSINESS_NAME);
+    if (!currentUser()) {
+      writePending(name);
+      ui.owner.intro = 'Sign in to start your 30-day free trial. No card needed.';
+      ui.owner.error = '';
+      go('owner');
+      return;
+    }
     busy(button, 'Creating…');
     ui.creating = true;
     try {
-      const code = await ctx.engine.setUpNewBusiness(input.value);
+      const code = await startTrial(name);
       ui.creating = false;
       ui.createdCode = code;
       ui.createdMode = 'new';
@@ -621,7 +666,7 @@ function countScreen() {
       : null,
     engine.status === STATUS.LOCKED
       ? h('button', { class: 'banner danger', onclick: () => go('business') },
-        'Your trial has ended. Counts are saved on this phone and will sync once a plan is active.')
+        'Your trial has ended. Counts are saved on this phone. Ask the owner to choose a plan to keep syncing.')
       : null,
     ui.saveFailed
       ? h('p', { class: 'banner danger' }, 'Changes couldn\'t be saved on this phone. Free up some storage, then keep counting.')
@@ -1270,7 +1315,12 @@ function friendlyOwnerError(message) {
 function ownerScreen() {
   const { store } = ctx;
   const user = currentUser();
-  const done = h('button', { class: 'linkish', onclick: () => go('business') }, 'Done');
+  const done = h('button', {
+    class: 'linkish',
+    onclick: () => {
+      if (readPending()) { clearPending(); ui.owner.intro = ''; go('name'); } else go('business');
+    },
+  }, 'Done');
   const errorText = ui.owner.error ? h('p', { class: 'error', role: 'alert' }, ui.owner.error) : null;
 
   if (!user) {
@@ -1297,6 +1347,7 @@ function ownerScreen() {
     ui.focus = 'input[aria-label="Email address"]';
     return screen(
       navBar('Owner account', null, done),
+      ui.owner.intro ? h('p', { class: 'big-intro' }, ui.owner.intro) : null,
       h('p', { class: 'muted' }, 'The owner signs in to manage billing and the team. We email you a link, so there is no password.'),
       h('button', { class: 'btn big', onclick: () => { location.href = googleSignInUrl(); } }, 'Continue with Google'),
       h('p', { class: 'muted small center' }, 'or sign in with an email link, no password'),

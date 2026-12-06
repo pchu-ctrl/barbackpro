@@ -808,3 +808,7 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* Plan buttons: full width, with room between them. */
 .plan-picker { display: flex; flex-direction: column; gap: 12px; }
 .plan-picker .btn { width: 100%; }
+
+/* Trial banner for the owner, and the sign-in note on the owner screen. */
+.trial-banner { display: block; width: 100%; text-align: center; margin: 0 0 12px; }
+.big-intro { font-size: 17px; font-weight: 500; line-height: 1.4; }
