@@ -210,6 +210,8 @@ function go(view) {
   render();
 }
 
+let lastScreenKey = null;
+
 function render() {
   const { store, engine } = ctx;
   const member = engine.isMember;
@@ -234,6 +236,10 @@ function render() {
   const page = screens[ui.view]();
   const trial = trialBanner();
   if (trial) page.prepend(trial);
+  // Ease in only when the screen changes, not on every redraw while counting.
+  const screenKey = ui.view === 'count' ? `count:${ui.area}` : ui.view;
+  if (screenKey !== lastScreenKey) page.classList.add('enter');
+  lastScreenKey = screenKey;
   $('#app').replaceChildren(isDesktop() && ctx.engine.isMember ? desktopShell(page) : page);
 
   if (member && ui.view === 'count' && !store.state.userName) openNameSheet();

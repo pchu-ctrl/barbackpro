@@ -3,8 +3,8 @@
 import { tallyTotal, addDays, localDay, dayFromString } from './model.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const PALETTE = ['#d9780e', '#f2a541', '#f6d08a', '#9a4f0b', '#5c3b1e', '#c9b8a6'];
-const OTHER_COLOR = '#aeaeb2';
+const PALETTE = ['#0b5e58', '#14b8a6', '#5eead4', '#134e4a', '#99f6e4', '#7c8b8a'];
+const OTHER_COLOR = '#c9d1d0';
 
 /**
  * Last `days` days ending on `endDay`.
@@ -182,7 +182,7 @@ export function dailyBars(dayRows) {
     const y = h - barH;
     const label = dayFromString(d.day).toLocaleDateString('en-US', { weekday: 'short' });
     if (d.sold > 0) {
-      svg.append(el('rect', { x, y, width: bw, height: Math.max(barH, 1), rx: 4, fill: d.complete ? '#d9780e' : '#f2a541' }));
+      svg.append(el('rect', { x, y, width: bw, height: Math.max(barH, 1), rx: 4, fill: d.complete ? '#0b5e58' : '#5eead4' }));
     } else {
       svg.append(el('rect', { x, y: h - 2, width: bw, height: 2, rx: 1, fill: 'var(--faint)' }));
     }
