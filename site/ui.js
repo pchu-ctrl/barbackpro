@@ -601,7 +601,7 @@ function signInPanel() {
   codeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !button.disabled) verify(); });
   ui.focus = 'input[aria-label="Sign-in code"]';
   return h('div', { class: 'stack signin' },
-    h('p', { class: 'card pad' }, `We emailed a code to ${a.email}. Enter it here, or open the link in the email on this device.`),
+    h('p', { class: 'card pad' }, `We emailed a sign-in code to ${a.email}. Enter it here.`),
     h('label', { class: 'card form-card field' }, h('span', {}, 'Sign-in code'), codeInput),
     errorText,
     button,
