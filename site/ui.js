@@ -505,7 +505,7 @@ function createdScreen() {
       h('div', { class: 'code-panel' },
         h('span', { class: 'code-label' }, 'Team code'),
         h('div', { class: 'code-big', 'aria-label': 'Team code' }, formatCode(code))),
-      h('div', { class: 'copy-row' },
+      h('div', { class: 'copy-pair' },
         copyBtn('Copy code', formatCode(code), 'Code copied'),
         copyBtn('Copy invite link', inviteLink(code), 'Link copied')),
       h('p', { class: 'muted small' }, 'The invite link opens the app, asks for a name and joins the team. You can find the code again under Business & Code.'),
