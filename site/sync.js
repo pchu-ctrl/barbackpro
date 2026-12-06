@@ -4,7 +4,7 @@
 // - It runs ~2 s after editing stops, every 60 s while the page is open, when the page
 //   becomes visible, and when the connection comes back.
 import { api, SyncError } from './api.js';
-import { generateCode, normalizeCode, isWellFormed } from './codes.js';
+import { currentUser } from './auth.js';
 import { toRemoteCount, toRemoteBeer, toRemoteArea } from './store.js';
 import { cleanText, parseTs } from './model.js';
 import { MAX_BUSINESS_NAME } from './config.js';
@@ -13,7 +13,8 @@ export const STATUS = {
   SYNCED: 'synced',
   SYNCING: 'syncing',
   OFFLINE: 'offline',
-  INVALID: 'invalidCode',
+  SIGNED_OUT: 'signedOut',   // this device's business is here, but nobody is signed in
+  NO_ACCESS: 'noAccess',     // signed in, but not a member (an old code device waiting for an invite)
   ERROR: 'error',
   LOCKED: 'locked',
 };
@@ -25,7 +26,8 @@ export class SyncEngine {
     this.store = store;
     this.status = STATUS.SYNCED;
     this.error = null;
-    this.subscription = null;   // { plan, status, trial_ends_at, current_period_end }
+    this.subscription = null;   // { plan, status, trial_ends_at, current_period_end, billing }
+    this.notice = null;         // shown once on the welcome screen, e.g. after being removed
     this.listeners = new Set();
     this.running = false;
     this.rerun = false;
@@ -55,110 +57,133 @@ export class SyncEngine {
     return this.store.state;
   }
 
+  /** This device has a business (it may still need someone to sign in). */
   get isMember() {
-    return !!this.state.code && !!this.state.businessId;
+    return !!this.state.businessId;
   }
 
-  // MARK: Joining, setting up, rotating
+  get isOwner() {
+    return this.state.role === 'owner';
+  }
 
-  /** Creates the business on the server and uploads everything on this phone. Returns the code. */
-  async setUpNewBusiness(name) {
-    const code = generateCode();
-    const id = await api.createBusiness(code);
+  /** A device set up before sign-in: it still holds the old master code. */
+  get isLegacy() {
+    return !!this.state.code;
+  }
+
+  // MARK: Creating, opening, leaving
+
+  /** Creates a business owned by the signed-in person, starting from an empty list. */
+  async createBusiness(name) {
     const clean = cleanText(name, MAX_BUSINESS_NAME);
-    const s = this.state;
-    s.code = code;
-    s.businessId = id;
-    s.cursor = null;
-    s.businessName = clean || null;
-    s.nameEditedAt = Date.now();
-    s.namePending = !!clean;
-    // Start from scratch: beers and counts already on this phone are cleared, not uploaded.
+    const res = await api.createBusiness(clean, this.state.userName);
     await this.store.eraseAll();
+    const s = this.state;
+    Object.assign(s, {
+      code: null, pendingCode: null, businessId: res.id, role: 'owner', cursor: null, lastSynced: null,
+      businessName: res.name ?? clean, nameEditedAt: Date.now(), namePending: false, myNamePending: false,
+    });
     this.store.addDefaultAreas();
+    this.store.saveMeta();
     this.setStatus(STATUS.SYNCED);
     await this.syncNow();
-    return code;
   }
 
-  /** Checks the code, then replaces this phone's data with the business's. */
-  async join(raw) {
-    if (!isWellFormed(raw)) throw new MembershipError('That doesn\'t look like a master code. It has 26 letters and numbers.');
-    const code = normalizeCode(raw);
-    const id = await api.verify(code);
-    const pull = await api.pull(code, null);
-
-    await this.store.replaceAll(pull);
+  /**
+   * Opens a business the signed-in person belongs to: { id, name, role }.
+   * The same business that's already on this device keeps its unsent counts and sends them now.
+   * A different one replaces what's on this device.
+   */
+  async openBusiness(biz) {
     const s = this.state;
-    s.code = code;
-    s.businessId = id;
-    s.businessName = null;
-    s.nameEditedAt = null;
-    s.namePending = false;
+    if (biz.id === s.businessId) {
+      Object.assign(s, { code: null, pendingCode: null, role: biz.role });
+      this.store.saveMeta();
+      this.setStatus(STATUS.SYNCED);
+      await this.syncNow();
+      return;
+    }
+    const pull = await api.pull(biz.id, null);
+    await this.store.replaceAll(pull);
+    Object.assign(s, {
+      code: null, pendingCode: null, businessId: biz.id, role: pull.me?.role ?? biz.role,
+      businessName: null, nameEditedAt: null, namePending: false, myNamePending: false,
+    });
     this.store.applyRemoteBusiness(pull.business);
+    this.applyMe(pull.me);
     s.cursor = parseTs(pull.server_time) - 60000;
     s.lastSynced = Date.now();
-    s.pendingCode = null;
     this.store.saveMeta();
     this.setStatus(STATUS.SYNCED);
+    this.refreshSubscription().then(() => this.emit());
   }
 
-  /** Replaces the master code. Data is kept; other phones must enter the new code. */
-  async rotateCode() {
-    if (!this.isMember) throw new MembershipError('This phone isn\'t connected to a business.');
-    const old = this.state.code;
-    const next = generateCode();
-    this.state.pendingCode = next;
-    this.store.saveMeta();
+  /** Joins the business an invite link is for, then opens it. Returns its { id, name, role }. */
+  async acceptInvite(token) {
+    const biz = await api.acceptInvite(token, this.state.userName);
+    await this.openBusiness(biz);
+    return biz;
+  }
+
+  /**
+   * An old code device, now signed in: if nobody owns the business yet, this person becomes the owner.
+   * Returns 'owner', or 'needsInvite' when someone else already owns it.
+   */
+  async claimLegacy() {
     try {
-      await api.rotate(old, next);
+      const biz = await api.claimWithCode(this.state.code, this.state.userName);
+      await this.openBusiness(biz);
+      return 'owner';
     } catch (err) {
-      // If the server did rotate but the reply was lost, the new code already works.
-      const ok = await api.verify(next).then((id) => id === this.state.businessId).catch(() => false);
-      if (!ok) throw err;
+      if (err instanceof SyncError && err.kind === 'server' && /already_has_owner|invalid_code/.test(err.message)) {
+        this.setStatus(STATUS.NO_ACCESS);
+        return 'needsInvite';
+      }
+      throw err;
     }
-    this.state.code = next;
-    this.state.pendingCode = null;
-    this.store.saveMeta();
-    if (this.status === STATUS.INVALID) this.setStatus(STATUS.SYNCED);
-    return next;
   }
 
-  /** After "Invalid business code": accepts the rotated code for the same business. */
-  async enterNewCode(raw) {
-    if (!isWellFormed(raw)) throw new MembershipError('That doesn\'t look like a master code. It has 26 letters and numbers.');
-    const code = normalizeCode(raw);
-    const id = await api.verify(code);
-    if (id !== this.state.businessId) throw new MembershipError('That code belongs to a different business.');
-    this.state.code = code;
-    this.store.saveMeta();
-    this.setStatus(STATUS.SYNCED);
-    await this.syncNow();
-  }
-
-  /** Permanently deletes the business from the server and erases this phone's copy. */
+  /** Permanently deletes the business (owner only) and erases this device's copy. */
   async deleteBusiness() {
-    if (!this.isMember) throw new MembershipError('This phone isn\'t connected to a business.');
-    await api.deleteBusiness(this.state.code);
-    await this.store.eraseAll();
-    this.leaveBusiness();
+    if (!this.isMember) throw new MembershipError('This device isn\'t connected to a business.');
+    await api.deleteBusiness(this.state.businessId);
+    await this.forgetBusiness();
   }
 
-  /** Disconnects this phone. Local data stays; the next screen is set up or join. */
-  leaveBusiness() {
+  /** Staff: leaves the team for good, and erases this device's copy. */
+  async leaveTeam() {
+    await api.leave(this.state.businessId);
+    await this.forgetBusiness();
+  }
+
+  /** Erases this device's copy of the business. The business itself is untouched. */
+  async forgetBusiness() {
     const s = this.state;
-    s.code = null;
-    s.businessId = null;
-    s.pendingCode = null;
-    s.businessName = null;
-    s.nameEditedAt = null;
-    s.namePending = false;
-    s.cursor = null;
-    s.lastSynced = null;
-    this.store.outbox = { counts: new Set(), beers: new Set(), areas: new Set() };
+    Object.assign(s, {
+      code: null, pendingCode: null, businessId: null, role: null, businessName: null, nameEditedAt: null,
+      namePending: false, myNamePending: false, cursor: null, lastSynced: null,
+    });
     clearTimeout(this.pushTimer);
-    this.store.saveMeta();
+    this.subscription = null;
+    await this.store.eraseAll();
     this.setStatus(STATUS.SYNCED);
+  }
+
+  /** Saves the person's name here and on the server (with the next sync). */
+  setMyName(name) {
+    this.store.setUserName(name);
+    if (!this.isMember) return;
+    this.state.myNamePending = true;
+    this.store.saveMeta();
+    this.schedulePush();
+  }
+
+  /** Takes the name and role the server has for this person. */
+  applyMe(me) {
+    if (!me) return;
+    const s = this.state;
+    if (me.role) s.role = me.role;
+    if (me.name && !s.myNamePending && me.name !== s.userName) this.store.setUserName(me.name);
   }
 
   /** Renames the business on this phone right away; uploads with the next sync. */
@@ -186,7 +211,11 @@ export class SyncEngine {
 
   /** Upload the outbox, then download and merge. Overlapping calls fold into one extra pass. */
   async syncNow() {
-    if (!this.isMember || this.status === STATUS.INVALID) return;
+    if (!this.isMember) return;
+    if (!currentUser()) {
+      if (this.status !== STATUS.SIGNED_OUT) this.setStatus(STATUS.SIGNED_OUT);
+      return;
+    }
     if (this.running) {
       this.rerun = true;
       return;
@@ -197,6 +226,7 @@ export class SyncEngine {
         this.rerun = false;
         this.setStatus(STATUS.SYNCING);
         try {
+          if (this.isLegacy && await this.claimLegacy() !== 'owner') return;
           await this.push();
           await this.pull();
           this.state.lastSynced = Date.now();
@@ -204,12 +234,16 @@ export class SyncEngine {
           await this.refreshSubscription();
           this.setStatus(STATUS.SYNCED);
         } catch (err) {
-          if (err instanceof SyncError && err.kind === 'invalidCode') {
-            if (await this.recoverPendingRotation()) {
-              this.rerun = true;
-              continue;
-            }
-            this.setStatus(STATUS.INVALID);
+          if (err instanceof SyncError && err.kind === 'signedOut') {
+            this.setStatus(STATUS.SIGNED_OUT);
+            return;
+          }
+          if (err instanceof SyncError && err.kind === 'noAccess') {
+            // Removed from the team: this device's copy goes too.
+            const name = this.state.businessName;
+            await this.forgetBusiness();
+            this.notice = `You no longer have access to ${name || 'that business'}. Ask the owner for a new invite link if that's a mistake.`;
+            this.emit();
             return;
           }
           if (err instanceof SyncError && err.kind === 'offline') {
@@ -231,8 +265,15 @@ export class SyncEngine {
 
   async push() {
     const s = this.state;
-    const code = s.code;
+    const bid = s.businessId;
     const store = this.store;
+
+    if (s.myNamePending && s.userName) {
+      const sent = s.userName;
+      await api.setMyName(bid, sent);
+      if (s.userName === sent) s.myNamePending = false;
+      store.saveMeta();
+    }
 
     // Areas first, so a new area exists before counts for it arrive.
     const areaItems = [];
@@ -242,16 +283,16 @@ export class SyncEngine {
       else store.outbox.areas.delete(id);
     }
     if (areaItems.length) {
-      await api.pushAreas(code, areaItems.map(toRemoteArea));
+      await api.pushAreas(bid, areaItems.map(toRemoteArea));
       for (const a of areaItems) {
         if (store.areas.get(a.id) === a) store.outbox.areas.delete(a.id);
       }
       store.saveMeta();
     }
 
-    if (s.namePending && s.businessName) {
+    if (s.namePending && s.businessName && s.role === 'owner') {
       const sent = s.nameEditedAt;
-      await api.setBusinessName(code, s.businessName, sent);
+      await api.setBusinessName(bid, s.businessName, sent);
       if (s.nameEditedAt === sent) s.namePending = false;   // not renamed again meanwhile
       store.saveMeta();
     }
@@ -265,7 +306,7 @@ export class SyncEngine {
       else store.outbox.beers.delete(id);
     }
     if (beers.length) {
-      await api.pushBeers(code, beers.map(toRemoteBeer));
+      await api.pushBeers(bid, beers.map(toRemoteBeer));
       for (const b of beers) {
         if (store.brands.get(b.id) === b) store.outbox.beers.delete(b.id);   // unchanged since sent
       }
@@ -281,7 +322,7 @@ export class SyncEngine {
     }
     for (let start = 0; start < items.length; start += 1000) {
       const chunk = items.slice(start, start + 1000);
-      await api.pushCounts(code, chunk.map((x) => x.remote));
+      await api.pushCounts(bid, chunk.map((x) => x.remote));
       for (const x of chunk) {
         if (store.counts.get(x.key) === x.entry) store.outbox.counts.delete(x.key);
       }
@@ -291,9 +332,10 @@ export class SyncEngine {
 
   async pull() {
     const s = this.state;
-    const result = await api.pull(s.code, s.cursor);
+    const result = await api.pull(s.businessId, s.cursor);
     this.store.applyRemote(result);
     this.store.applyRemoteBusiness(result.business);
+    this.applyMe(result.me);
     // Overlap a minute so a write that committed just behind the cursor isn't missed.
     s.cursor = parseTs(result.server_time) - 60000;
     this.store.saveMeta();
@@ -303,25 +345,9 @@ export class SyncEngine {
   async refreshSubscription() {
     if (!this.isMember) return;
     try {
-      this.subscription = await api.getSubscription(this.state.code);
+      this.subscription = await api.getSubscription(this.state.businessId);
     } catch {
       // Keep the last known status.
-    }
-  }
-
-  /** A rotation whose reply was lost: if the saved new code works, use it. */
-  async recoverPendingRotation() {
-    const pending = this.state.pendingCode;
-    if (!pending) return false;
-    try {
-      const id = await api.verify(pending);
-      if (id !== this.state.businessId) return false;
-      this.state.code = pending;
-      this.state.pendingCode = null;
-      this.store.saveMeta();
-      return true;
-    } catch {
-      return false;
     }
   }
 

@@ -1,8 +1,9 @@
-// Starts the app: loads this phone's saved copy, starts syncing, and registers the offline cache.
+// Starts the app: loads this device's saved copy and sign-in, starts syncing, and registers the offline cache.
 import { LocalStore } from './store.js';
 import { SyncEngine } from './sync.js';
 import { requestPersistence } from './db.js';
 import { init } from './ui.js';
+import { loadSession } from './auth.js';
 
 async function start() {
   const store = new LocalStore();
@@ -18,8 +19,9 @@ async function start() {
     return;
   }
 
+  await loadSession(); // Before anything syncs: every request carries the signed-in person's token.
   const engine = new SyncEngine(store);
-  init({ store, engine });
+  await init({ store, engine });
   engine.start();
   requestPersistence();
   if (engine.isMember) engine.syncNow();

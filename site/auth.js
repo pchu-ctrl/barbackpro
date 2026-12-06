@@ -1,5 +1,5 @@
-// Owner sign-in: an email link (no password). Only the manager signs in. Bartenders still
-// join with the master code and never sign in. Plain fetch, no SDK.
+// Sign-in for everyone: Google, or a one-time code (or link) sent by email. No passwords.
+// Access to a business comes from being a member of it. Plain fetch, no SDK.
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import * as db from './db.js';
 
@@ -70,8 +70,28 @@ export async function finishSignInFromUrl() {
   return true;
 }
 
-async function accessToken() {
-  if (!session) throw new Error('Sign in first.');
+/** Signs in with the one-time code from the sign-in email. */
+export async function verifyEmailCode(email, code) {
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/verify`, {
+    method: 'POST',
+    headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type: 'email', email, token: String(code).replace(/\D/g, '') }),
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok || !j.access_token) throw new Error('That code didn\'t work. Check it, or send a new one.');
+  await saveSession({
+    access: j.access_token,
+    refresh: j.refresh_token,
+    expiresAt: Date.now() + (j.expires_in ?? 3600) * 1000,
+    user: { id: j.user?.id, email: j.user?.email ?? email },
+  });
+}
+
+export class SignedOutError extends Error {}
+
+/** A fresh access token. Throws SignedOutError if there's no sign-in or it has ended. A network failure throws a TypeError. */
+export async function accessToken() {
+  if (!session) throw new SignedOutError('Sign in first.');
   if (session.expiresAt - 60000 > Date.now()) return session.access;
   const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
     method: 'POST',
@@ -79,8 +99,12 @@ async function accessToken() {
     body: JSON.stringify({ refresh_token: session.refresh }),
   });
   if (!res.ok) {
-    await signOut();
-    throw new Error('Your sign-in has ended. Sign in again.');
+    // A 4xx means the sign-in was revoked or has run out. Anything else: try again later.
+    if (res.status >= 400 && res.status < 500) {
+      await signOut();
+      throw new SignedOutError('Your sign-in has ended. Sign in again.');
+    }
+    throw new TypeError('Sign-in server unavailable');
   }
   const j = await res.json();
   await saveSession({
@@ -93,7 +117,7 @@ async function accessToken() {
 }
 
 /** Calls a signed-in database function. Throws an Error with the server's message on failure. */
-export async function ownerRpc(fn, body) {
+export async function userRpc(fn, body) {
   const token = await accessToken();
   const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
     method: 'POST',
@@ -112,9 +136,9 @@ export async function ownerRpc(fn, body) {
 const BILLING_ERRORS = {
   already_subscribed: 'This business already has a paid plan. Use Manage billing to change it.',
   not_owner: 'Only the owner can manage billing. Sign in with the owner email.',
-  invalid_code: 'That business code no longer works. Enter the new code first.',
   plan_not_configured: 'Plans aren\'t set up yet. Try again later.',
   no_billing_account: 'No paid plan yet, so there is no billing to manage.',
+  bad_request: 'Something went wrong. Reload the app and try again.',
 };
 
 /** Calls one of the billing functions with the owner's sign-in. Returns its JSON or throws a readable error. */

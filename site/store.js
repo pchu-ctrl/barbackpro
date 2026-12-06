@@ -96,15 +96,17 @@ export class LocalStore {
     this.outbox = { counts: new Set(), beers: new Set(), areas: new Set() };
     this.state = {
       deviceId: null,
-      code: null,            // the master code, kept on this phone only
+      code: null,            // only on devices set up before sign-in: the old master code, until claimed
       businessId: null,
-      pendingCode: null,     // a rotated code whose reply never arrived
+      role: null,            // 'owner' | 'staff' in this business
+      pendingCode: null,     // no longer used
       cursor: null,          // last pull time (ms)
       lastSynced: null,
       businessName: null,
       nameEditedAt: null,
       namePending: false,
       userName: '',
+      myNamePending: false,  // the person's name still has to reach the server
     };
     this.listeners = new Set();
     this.onLocalEdit = null;  // set by the engine to schedule an upload

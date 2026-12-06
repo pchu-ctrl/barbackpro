@@ -1,10 +1,12 @@
-// Calls the database functions (supabase/migrations). Plain fetch, no SDK, and no
-// requests anywhere except the Supabase project in config.js.
+// Calls the database functions (supabase/migrations) with the signed-in person's token.
+// Plain fetch, no SDK, and no requests anywhere except the Supabase project in config.js.
+// Every call names a business by its id; the server checks that the caller is a member.
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { iso } from './model.js';
+import { accessToken, SignedOutError } from './auth.js';
 
 export class SyncError extends Error {
-  /** kind: 'invalidCode' | 'offline' | 'server' */
+  /** kind: 'signedOut' | 'noAccess' | 'offline' | 'server' */
   constructor(kind, status, message) {
     super(message);
     this.kind = kind;
@@ -13,12 +15,21 @@ export class SyncError extends Error {
 }
 
 async function call(fn, body) {
+  let token;
+  try {
+    token = await accessToken();
+  } catch (err) {
+    if (err instanceof SignedOutError) throw new SyncError('signedOut', 401, err.message);
+    throw new SyncError('offline', 0, err?.message || 'No connection');
+  }
+
   let res;
   try {
     res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
       method: 'POST',
       headers: {
         apikey: SUPABASE_KEY,
+        Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
         Accept: 'application/json',
       },
@@ -32,28 +43,50 @@ async function call(fn, body) {
   const text = await res.text();
   if (!res.ok) {
     let message = text;
-    try {
-      const problem = JSON.parse(text);
-      message = problem.message ?? text;
-      if (message === 'invalid_code') throw new SyncError('invalidCode', res.status, message);
-    } catch (err) {
-      if (err instanceof SyncError) throw err;
-    }
+    try { message = JSON.parse(text).message ?? text; } catch { /* plain text */ }
+    if (message === 'not_signed_in' || res.status === 401) throw new SyncError('signedOut', res.status, message);
+    if (message === 'not_a_member') throw new SyncError('noAccess', res.status, message);
     throw new SyncError('server', res.status, message);
   }
   return text ? JSON.parse(text) : null;
 }
 
 export const api = {
-  createBusiness: (code) => call('create_business', { code }),
-  verify: (code) => call('verify_code', { code }),
-  rotate: (oldCode, newCode) => call('rotate_code', { old_code: oldCode, new_code: newCode }),
-  deleteBusiness: (code) => call('delete_business', { code }),
-  setBusinessName: (code, name, editedAt) =>
-    call('set_business_name', { code, name, edited_at: iso(editedAt) }),
-  pushCounts: (code, items) => call('push_counts', { code, items }),
-  pushBeers: (code, items) => call('push_beers', { code, items }),
-  pushAreas: (code, items) => call('push_areas', { code, items }),
-  getSubscription: (code) => call('get_subscription', { code }),
-  pull: (code, since) => call('pull_changes', { code, since: since == null ? null : iso(since) }),
+  createBusiness: (name, myName) => call('create_my_business', { name, my_name: myName || null }),
+  myBusinesses: () => call('my_businesses', {}),
+  claimWithCode: (code, myName) => call('claim_with_code', { code, my_name: myName || null }),
+  acceptInvite: (token, myName) => call('accept_invite', { token, my_name: myName || null }),
+  setMyName: (business, name) => call('set_my_name', { business, name }),
+  leave: (business) => call('leave_business', { business }),
+  deleteBusiness: (business) => call('team_delete_business', { business }),
+  setBusinessName: (business, name, editedAt) =>
+    call('team_set_business_name', { business, name, edited_at: iso(editedAt) }),
+  pushCounts: (business, items) => call('team_push_counts', { business, items }),
+  pushBeers: (business, items) => call('team_push_beers', { business, items }),
+  pushAreas: (business, items) => call('team_push_areas', { business, items }),
+  getSubscription: (business) => call('team_subscription', { business }),
+  pull: (business, since) => call('team_pull', { business, since: since == null ? null : iso(since) }),
+  // Team (owner only)
+  members: (business) => call('team_members', { business }),
+  removeMember: (business, member) => call('remove_member', { business, member }),
+  getInvite: (business) => call('get_invite', { business }),
+  newInvite: (business) => call('new_invite', { business }),
+  turnOffInvite: (business) => call('turn_off_invite', { business }),
 };
+
+/** The business an invite link is for. Works before signing in. Returns null if the link has expired. */
+export async function inviteInfo(token) {
+  let res;
+  try {
+    res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/invite_info`, {
+      method: 'POST',
+      headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ token }),
+      signal: AbortSignal.timeout(20000),
+    });
+  } catch (err) {
+    throw new SyncError('offline', 0, err?.message || 'No connection');
+  }
+  if (!res.ok) throw new SyncError('server', res.status, await res.text());
+  return res.json();
+}

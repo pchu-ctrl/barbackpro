@@ -3,20 +3,17 @@ import {
   SESSION_AREAS, AREAS, UNITS, SECTIONS, SECTION_ORDER, sectionUnits, tallyTotal, tallyIsEmpty,
   localDay, addDays, dayFromString, cleanText,
 } from './model.js';
-import { formatCode, isWellFormed, normalizeCode } from './codes.js';
 import { MAX_BUSINESS_NAME, MAX_PERSON_NAME } from './config.js';
 import { dayReport, buildWorkbook } from './report.js';
 import { readBeerNames, planImport } from './importer.js';
 import { STATUS, MembershipError } from './sync.js';
-import { SyncError } from './api.js';
-import { loadSession, currentUser, sendSignInLink, finishSignInFromUrl, ownerRpc, signOut, ownerFunction, googleSignInUrl } from './auth.js';
+import { SyncError, api, inviteInfo } from './api.js';
+import { currentUser, sendSignInLink, verifyEmailCode, finishSignInFromUrl, signOut, ownerFunction, googleSignInUrl } from './auth.js';
 import { weekData, bestSellers, biggestVariances, pieChart, varianceBars, dailyBars } from './reports.js';
 
 const ctx = { store: null, engine: null };
 const ui = {
-  view: 'home',            // home | name | created | join | count | beers | business | newcode
-  createdCode: null,
-  createdMode: 'new',      // new | rotated
+  view: 'home',            // home | name | setup | created | join | invite | signin | needsinvite | pick | count | beers | reports | areas | business
   day: localDay(),
   session: new Date().getHours() < 15 ? 'am' : 'pm',
   area: 'kegRoom',
@@ -26,11 +23,14 @@ const ui = {
   pendingRender: false,
   nameSheetOpen: false,
   saveFailed: false,
-  inviteCode: null,       // from an invite link: https://…/#join=CODE
   creating: false,        // true while a new business is being created
+  notice: '',             // a one-off message on the welcome screen
+  auth: { email: '', sent: false, error: '', intro: '' },  // the sign-in form
+  inviteInfo: null,       // { name } of the invite being joined, false if expired, null while loading
+  businesses: [],         // every business the signed-in person belongs to
+  team: null,             // { members, invite, loading, error } for the owner's Team card
   collapsed: new Set(),   // sections folded up on the count screen
   drawer: false,          // sidebar open
-  owner: { businesses: [], sent: '', error: '' },  // owner sign-in state
   addSection: 'beer',     // section new beers are added to
 };
 
@@ -96,18 +96,21 @@ const readPending = () => { try { return localStorage.getItem(PENDING_KEY); } ca
 const writePending = (name) => { try { localStorage.setItem(PENDING_KEY, name); } catch { /* private mode */ } };
 const clearPending = () => { try { localStorage.removeItem(PENDING_KEY); } catch { /* private mode */ } };
 
-/** Creates the business (the trial starts now) and makes the signed-in person its owner. */
+/** Creates the business (the trial starts now, and the signed-in person owns it) and its first invite link. */
 async function startTrial(name) {
-  const code = await ctx.engine.setUpNewBusiness(name);
-  await claimIfOwnerless();
-  return code;
+  await ctx.engine.createBusiness(name);
+  try {
+    ui.team = { members: [], invite: await api.newInvite(ctx.store.state.businessId), loaded: false };
+  } catch {
+    ui.team = null; // The Team card can make one later.
+  }
 }
 
 const SETUP_STEPS = [
   'Creating your business',
   'Starting your 30-day free trial',
   'Making you the owner',
-  'Generating your team code',
+  'Creating your invite link',
 ];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -129,11 +132,10 @@ async function runSetup(name) {
   try {
     for (let i = 0; i < SETUP_STEPS.length; i++) {
       await sleep(pause);
-      if (i === 1) ui.createdCode = await work; // The trial and the owner exist once this returns.
+      if (i === 1) await work; // The trial, the owner and the link exist once this returns.
       ui.setup.done = i + 1;
       render();
     }
-    ui.createdMode = 'new';
     await sleep(pause);
     ui.setup.ready = true;
     render();
@@ -175,63 +177,120 @@ function setupScreen() {
 /** Owners see how long the trial has left, and a way to choose a plan. Not shown to the team. */
 function trialBanner() {
   const sub = ctx.engine?.subscription;
-  if (!currentUser() || !ctx.engine?.isMember || ['business', 'setup', 'created'].includes(ui.view)) return null;
+  if (!ctx.engine?.isMember || !ctx.engine.isOwner || !['count', 'reports', 'beers', 'areas'].includes(ui.view)) return null;
   if (!sub || sub.status !== 'trialing' || !sub.trial_ends_at) return null;
   const days = Math.max(0, Math.ceil((new Date(sub.trial_ends_at) - new Date()) / 86400000));
   return h('button', { class: 'banner trial-banner', onclick: () => go('business') },
     `Free trial: ${days} day${days === 1 ? '' : 's'} left. Choose a plan`);
 }
 
-/** Signed in, on a device that has the business's code: claims the business if nobody owns it yet. */
-async function claimIfOwnerless() {
-  const code = ctx.store?.state.code;
-  if (!currentUser() || !code) return false;
+const INVITE_KEY = 'bbp-pending-invite';
+const readInviteToken = () => { try { return localStorage.getItem(INVITE_KEY); } catch { return null; } };
+const writeInviteToken = (t) => { try { localStorage.setItem(INVITE_KEY, t); } catch { /* private mode */ } };
+const clearInviteToken = () => { try { localStorage.removeItem(INVITE_KEY); } catch { /* private mode */ } };
+
+/** The token in an invite link: https://app…/#invite=TOKEN (the part after # never reaches a server). */
+function tokenFromLink(text) {
+  const m = String(text ?? '').match(/invite=([A-Za-z0-9_-]{24,64})/);
+  return m ? m[1] : null;
+}
+
+function inviteLink(token) {
+  return `${location.origin}${location.pathname}#invite=${token}`;
+}
+
+const homeView = () => (isDesktop() ? 'reports' : 'count');
+
+/**
+ * Where to go once someone is signed in: an invite they opened, a business they asked to start,
+ * the business already on this device, or the businesses they belong to.
+ */
+async function afterSignIn() {
+  const { engine, store } = ctx;
+  if (!currentUser()) return;
+  if (readInviteToken()) {
+    ui.view = 'invite';
+    // Already gave a name before signing in: join straight away.
+    if (store.state.userName) await joinWithInvite();
+    return;
+  }
+  const pending = readPending();
+  if (pending && !engine.isMember) {
+    clearPending();
+    await runSetup(pending);
+    return;
+  }
+  if (engine.isMember) {
+    ui.view = homeView();
+    await engine.syncNow(); // An old code device claims its business here, or learns it needs an invite.
+    if (engine.status === STATUS.NO_ACCESS) ui.view = 'needsinvite';
+    return;
+  }
   try {
-    await ownerRpc('claim_business', { code });
-    return true;
-  } catch {
-    // Already owned by someone else, or the code isn't valid. The owner screen shows the status.
-    return false;
+    ui.businesses = (await api.myBusinesses()) ?? [];
+  } catch (err) {
+    ui.notice = messageFor(err);
+    ui.view = 'home';
+    return;
+  }
+  if (ui.businesses.length === 1) {
+    await engine.openBusiness(ui.businesses[0]);
+    ui.view = homeView();
+  } else if (ui.businesses.length > 1) {
+    ui.view = 'pick';
+  } else {
+    ui.notice = 'You\'re signed in, but not on a team yet. Open the invite link from your owner, or start a free trial.';
+    ui.view = 'home';
   }
 }
 
-export function init({ store, engine }) {
-  ui.collapsed = loadCollapsed();
-  loadSession().then(async () => {
-    try {
-      if (await finishSignInFromUrl()) ui.view = engine.isMember ? 'owner' : ui.view;
-    } catch (err) {
-      ui.owner.error = err.message;
-      ui.view = engine.isMember ? 'owner' : ui.view;
+/** Joins the team from the saved invite link, then opens the count screen. */
+async function joinWithInvite() {
+  const token = readInviteToken();
+  if (!token) return;
+  try {
+    await ctx.engine.acceptInvite(token);
+    clearInviteToken();
+    ui.inviteInfo = null;
+    ui.error = '';
+    ui.view = homeView();
+  } catch (err) {
+    ui.view = 'invite';
+    ui.error = messageFor(err);
+    if (/invite_expired/.test(err.message)) {
+      clearInviteToken();
+      ui.inviteInfo = false;
     }
-    // Signed in after asking to start a trial: create the business now, from the name they gave.
-    const pending = readPending();
-    if (pending && currentUser() && !engine.isMember) {
-      clearPending();
-      await runSetup(pending);
-    }
-    // Signed in on a device that has this business: make the signed-in person its owner, no extra step.
-    if (await claimIfOwnerless() && ui.view === 'owner') ui.view = 'business';
-    await loadOwnerData();
-    refresh();
-  });
+  }
+}
+
+export async function init({ store, engine }) {
   ctx.store = store;
   ctx.engine = engine;
-  ui.view = engine.isMember ? (isDesktop() ? 'reports' : 'count') : 'home';
-  const invite = readInvite();
-  if (invite) {
-    if (engine.isMember) clearInviteHash();
-    else if (isWellFormed(invite)) {
-      ui.inviteCode = normalizeCode(invite);
-      ui.view = 'invite';
-    }
+  ui.collapsed = loadCollapsed();
+  ui.view = engine.isMember ? homeView() : 'home';
+
+  // An invite link: keep its token through sign-in (Google sends the page away and back).
+  const hash = location.hash;
+  const token = tokenFromLink(hash);
+  if (token || /^#join=/.test(hash)) history.replaceState(null, '', location.pathname + location.search);
+  if (token) {
+    writeInviteToken(token);
+    ui.inviteInfo = null;
+    ui.view = 'invite';
+  } else if (/^#join=/.test(hash) && !engine.isMember) {
+    ui.notice = 'That invite link is from before sign-in and no longer works. Ask the owner for a new one.';
+  } else if (readInviteToken() && !currentUser()) {
+    ui.view = 'invite';
   }
 
   store.subscribe(refresh);
   window.matchMedia('(min-width: 900px)').addEventListener('change', () => render());
   engine.subscribe(() => {
-    if (engine.isMember && engine.status === STATUS.INVALID && ui.view === 'count') {
-      ui.view = 'newcode';
+    if (engine.notice) {
+      ui.notice = engine.notice;
+      engine.notice = null;
+      ui.view = 'home';
     }
     refresh();
   });
@@ -253,6 +312,13 @@ export function init({ store, engine }) {
     if (e.target.id === 'sheet') closeSheet(true);
   });
 
+  render();
+  try {
+    if (await finishSignInFromUrl()) await afterSignIn();
+  } catch (err) {
+    ui.auth.error = err.message;
+    ui.view = 'signin';
+  }
   render();
 }
 
@@ -278,36 +344,29 @@ let lastScreenKey = null;
 function render() {
   const { store, engine } = ctx;
   const member = engine.isMember;
-  if (!member && ['count', 'beers', 'business', 'newcode', 'reports', 'areas', 'owner'].includes(ui.view)) ui.view = 'home';
-  if (member && !ui.creating && ['home', 'name', 'join'].includes(ui.view)) ui.view = 'count';
+  if (!member && ['count', 'beers', 'business', 'reports', 'areas', 'needsinvite'].includes(ui.view)) ui.view = 'home';
+  if (member && !ui.creating && ['home'].includes(ui.view)) ui.view = 'count';
+  // Nobody signed in on a device that has a business: sign in first. Nothing syncs until then.
+  if (member && (!currentUser() || engine.status === STATUS.SIGNED_OUT) && !['signin', 'invite', 'join'].includes(ui.view)) {
+    ui.auth.intro = ui.auth.intro || (engine.isLegacy
+      ? 'BarBack Pro now asks everyone to sign in, so only your team can see your counts. Your counts on this device are kept.'
+      : 'Your sign-in has ended. Sign in again to keep syncing. Your counts on this device are kept.');
+    ui.view = 'signin';
+  }
+  if (member && currentUser() && engine.status === STATUS.NO_ACCESS && !['invite', 'join', 'signin'].includes(ui.view)) ui.view = 'needsinvite';
   if (member && !validArea()) ensureArea();
 
-  const screens = {
-    home: welcomeScreen,
-    name: nameScreen,
-    setup: setupScreen,
-    created: createdScreen,
-    join: joinScreen,
-    newcode: newCodeScreen,
-    invite: inviteScreen,
-    count: countScreen,
-    beers: beersScreen,
-    reports: reportsScreen,
-    areas: areasScreen,
-    owner: ownerScreen,
-    business: businessScreen,
-  };
-  const page = screens[ui.view]();
+  const page = screens()[ui.view]();
   const trial = trialBanner();
   if (trial) page.prepend(trial);
   // Ease in only when the screen changes, not on every redraw while counting.
   const screenKey = ui.view === 'count' ? `count:${ui.area}` : ui.view;
   if (screenKey !== lastScreenKey) page.classList.add('enter');
   lastScreenKey = screenKey;
-  const focused = ['setup', 'created'].includes(ui.view); // Setup stays full screen, without the dashboard around it.
+  const focused = ['setup', 'created', 'signin', 'invite', 'needsinvite', 'pick', 'join'].includes(ui.view); // Full screen, without the dashboard around it.
   $('#app').replaceChildren(isDesktop() && ctx.engine.isMember && !focused ? desktopShell(page) : page);
 
-  if (member && ui.view === 'count' && !store.state.userName) openNameSheet();
+  if (member && currentUser() && ui.view === 'count' && !store.state.userName) openNameSheet();
   if (ui.focus) {
     const el = $('#app').querySelector(ui.focus) ?? document.querySelector(ui.focus);
     ui.focus = null;
@@ -316,6 +375,25 @@ function render() {
       el.select?.();
     }
   }
+}
+
+function screens() {
+  return {
+    home: welcomeScreen,
+    name: nameScreen,
+    setup: setupScreen,
+    created: createdScreen,
+    join: joinScreen,
+    invite: inviteScreen,
+    signin: signinScreen,
+    needsinvite: needsInviteScreen,
+    pick: pickScreen,
+    count: countScreen,
+    beers: beersScreen,
+    reports: reportsScreen,
+    areas: areasScreen,
+    business: businessScreen,
+  };
 }
 
 // MARK: - Desktop dashboard shell
@@ -356,7 +434,7 @@ function desktopShell(page) {
       section('Manage'),
       item('Products', ui.view === 'beers', () => go('beers')),
       item('Areas', ui.view === 'areas', () => go('areas')),
-      item('Business & Code', ui.view === 'business', () => go('business'))),
+      item('Business & Team', ui.view === 'business', () => go('business'))),
     h('div', { class: 'shell-main' }, page));
 }
 
@@ -418,14 +496,27 @@ async function copyText(text) {
 function messageFor(err) {
   if (err instanceof MembershipError) return err.message;
   if (err instanceof SyncError) {
-    if (err.kind === 'invalidCode') return 'Invalid business code. Check the code and try again.';
+    if (err.kind === 'signedOut') return 'Your sign-in has ended. Sign in again.';
+    if (err.kind === 'noAccess') return 'You\'re not on this team any more.';
     if (err.kind === 'offline') return 'No connection to the server. Connect to the internet and try again.';
+    const known = {
+      invite_expired: 'This invite link has expired or was turned off. Ask the owner for a new one.',
+      owner_only: 'Only the owner can do that.',
+      owner_cannot_leave: 'The owner can\'t leave. Delete the business instead.',
+      too_many_businesses: 'This account already owns the most businesses allowed.',
+      already_has_owner: 'This business already has an owner. Ask them for an invite link.',
+    };
+    for (const [k, v] of Object.entries(known)) if (err.message.includes(k)) return v;
     return `Server error: ${err.message}`;
   }
   return err?.message || 'Something went wrong.';
 }
 
 // MARK: - Welcome
+
+function noticeLine() {
+  return ui.notice ? h('p', { class: 'card pad notice', role: 'status' }, ui.notice) : null;
+}
 
 function welcomeScreen() {
   const step = (...parts) => h('li', {}, ...parts);
@@ -434,17 +525,126 @@ function welcomeScreen() {
       h('img', { class: 'logo', src: 'icon-512.png', alt: '', width: 120, height: 120 }),
       h('h1', { class: 'brand' }, 'BarBack Pro'),
       h('p', { class: 'tagline' }, 'Effortless beer counts, synced across your team')),
+    noticeLine(),
     h('div', { class: 'stack home-actions' },
-      h('button', { class: 'btn primary big', onclick: () => go('name') }, 'Start free trial'),
-      h('button', { class: 'btn big', onclick: () => go('join') }, 'Join with a code')),
+      h('button', { class: 'btn primary big', onclick: () => { ui.notice = ''; go('name'); } }, 'Start free trial'),
+      h('button', { class: 'btn big', onclick: () => { ui.notice = ''; go('join'); } }, 'Join your team'),
+      currentUser()
+        ? h('p', { class: 'muted small center signed-in' }, `Signed in as ${currentUser().email} · `, signOutLink())
+        : h('button', { class: 'linkish center', onclick: () => { ui.notice = ''; ui.auth.intro = ''; go('signin'); } }, 'Already on a team? Sign in')),
     h('section', { class: 'card how' },
       h('h2', {}, 'How it works'),
       h('ol', { class: 'steps-list' },
-        step('Sign in with email or Google and name your business. Copy the code and share it with your team. ', h('strong', {}, 'Free for 30 days, no card needed.')),
-        step('Counts sync across every phone that uses the same code.'),
+        step('Sign in with Google or your email and name your business. ', h('strong', {}, 'Free for 30 days, no card needed.')),
+        step('Share your invite link. Your team signs in once and everyone sees the same counts.'),
         step('Tap ', icon('dots', 16), ' in the top left, choose ', h('strong', {}, 'Edit Products'), ', then tap ', icon('download', 16), ' to import your beer list.'),
-        step('If someone leaves the team, tap ', icon('dots', 16), ' in the top left, choose ', h('strong', {}, 'Business & Code'), ', then ', h('strong', {}, 'Rotate Code'), '. Share the new code with your team. All counts stay synced.'))),
+        step('If someone leaves, remove them under ', h('strong', {}, 'Business & Team'), '. Everyone else carries on.'))),
   );
+}
+
+// MARK: - Sign in
+
+/** Google, or a one-time code by email. Calls afterSignIn() once signed in. */
+function signInPanel() {
+  const a = ui.auth;
+  const errorText = a.error ? h('p', { class: 'error', role: 'alert' }, a.error) : null;
+  const google = h('button', { class: 'btn big', onclick: () => { location.href = googleSignInUrl(); } }, 'Continue with Google');
+
+  if (!a.sent) {
+    const emailInput = h('input', {
+      type: 'email', placeholder: 'you@example.com', autocomplete: 'email', value: a.email,
+      inputmode: 'email', enterkeyhint: 'send', 'aria-label': 'Email address',
+    });
+    const button = h('button', { class: 'btn primary big' }, 'Email me a sign-in code');
+    const send = async () => {
+      const email = emailInput.value.trim();
+      if (!email) return;
+      busy(button, 'Sending…');
+      try {
+        await sendSignInLink(email);
+        Object.assign(a, { email, sent: true, error: '' });
+      } catch (err) {
+        unbusy(button);
+        a.error = err.message;
+      }
+      render();
+    };
+    button.addEventListener('click', send);
+    emailInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
+    return h('div', { class: 'stack signin' },
+      google,
+      h('p', { class: 'muted small center' }, 'or use your email, no password'),
+      h('label', { class: 'card form-card field' }, h('span', {}, 'Email'), emailInput),
+      errorText,
+      button);
+  }
+
+  const codeInput = h('input', {
+    type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 10,
+    placeholder: '123456', enterkeyhint: 'go', 'aria-label': 'Sign-in code',
+  });
+  const button = h('button', { class: 'btn primary big', disabled: true }, 'Sign in');
+  codeInput.addEventListener('input', () => { button.disabled = codeInput.value.replace(/\D/g, '').length < 6; });
+  const verify = async () => {
+    busy(button, 'Signing in…');
+    try {
+      await verifyEmailCode(a.email, codeInput.value);
+      Object.assign(a, { sent: false, error: '', intro: '' });
+      await afterSignIn();
+    } catch (err) {
+      unbusy(button);
+      a.error = err.message;
+    }
+    render();
+  };
+  button.addEventListener('click', verify);
+  codeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !button.disabled) verify(); });
+  ui.focus = 'input[aria-label="Sign-in code"]';
+  return h('div', { class: 'stack signin' },
+    h('p', { class: 'card pad' }, `We emailed a code to ${a.email}. Enter it here, or open the link in the email on this device.`),
+    h('label', { class: 'card form-card field' }, h('span', {}, 'Sign-in code'), codeInput),
+    errorText,
+    button,
+    h('button', { class: 'linkish center', onclick: () => { Object.assign(a, { sent: false, error: '' }); render(); } }, 'Use a different email'));
+}
+
+function signinScreen() {
+  const member = ctx.engine.isMember;
+  const back = () => {
+    ui.auth.intro = '';
+    if (readPending()) clearPending();
+    go('home');
+  };
+  return screen(
+    navBar('', member ? null : backButton('Back', back)),
+    h('h2', { class: 'big-title' }, member && ctx.store.state.businessName ? `Sign in to ${ctx.store.state.businessName}` : 'Sign in'),
+    h('p', { class: 'muted' }, ui.auth.intro || 'Sign in with the account your team invited.'),
+    signInPanel(),
+  );
+}
+
+function signOutLink() {
+  return h('button', { class: 'linkish', onclick: confirmSignOut }, 'Sign out');
+}
+
+/** Signing out also removes this device's copy of the business, so a shared device keeps nothing. */
+async function confirmSignOut() {
+  const { store, engine } = ctx;
+  if (engine.isMember) {
+    const pending = store.pendingCount;
+    const ok = await confirmDialog({
+      title: 'Sign out?',
+      body: `This device forgets ${store.state.businessName || 'the business'} until you sign in again.${pending ? ` ${pending} change${pending === 1 ? '' : 's'} haven't synced yet and will be lost.` : ''}`,
+      action: 'Sign Out', danger: pending > 0,
+    });
+    if (!ok) return;
+    await engine.forgetBusiness();
+  }
+  await signOut();
+  ui.businesses = [];
+  ui.team = null;
+  ui.notice = '';
+  go('home');
 }
 
 // MARK: - Set up
@@ -461,9 +661,9 @@ function nameScreen() {
     const name = cleanText(input.value, MAX_BUSINESS_NAME);
     if (!currentUser()) {
       writePending(name);
-      ui.owner.intro = 'Sign in to start your 30-day free trial. No card needed.';
-      ui.owner.error = '';
-      go('owner');
+      ui.auth.intro = 'Sign in to start your 30-day free trial. No card needed. You\'ll own the business and can invite your team.';
+      ui.auth.error = '';
+      go('signin');
       return;
     }
     busy(button, 'Starting…');
@@ -474,19 +674,17 @@ function nameScreen() {
   });
   ui.focus = 'input[aria-label="Business name"]';
   return screen(
-    navBar('', backButton('Back', () => go('home'))),
+    navBar('', backButton('Back', () => go(ctx.engine.isMember ? 'business' : 'home'))),
     h('h2', { class: 'big-title' }, 'Name your business'),
-    h('p', { class: 'muted' }, 'It shows at the top of the screen on every phone in your team. You can change it later on the Business screen.'),
+    h('p', { class: 'muted' }, 'It shows at the top of the screen for everyone on your team. You can change it later.'),
     h('label', { class: 'field' }, h('span', {}, 'Business name'), input),
     errorLine(),
     button,
   );
 }
 
-function createdScreen() {
-  const code = ui.createdCode;
-  const rotated = ui.createdMode === 'rotated';
-  const copyBtn = (label, text, done) => h('button', {
+function copyButton(label, text, done) {
+  return h('button', {
     class: 'btn', onclick: async (e) => {
       const btn = e.currentTarget;
       const ok = await copyText(text);
@@ -494,170 +692,206 @@ function createdScreen() {
       btn.classList.toggle('copied', ok);
     },
   }, icon('copy', 16), ` ${label}`);
+}
+
+function shareButton(link) {
+  if (!navigator.share) return null;
+  return h('button', {
+    class: 'btn', onclick: () => navigator.share({
+      title: `Join ${ctx.store.state.businessName || 'my team'} on BarBack Pro`,
+      text: 'Open this link to join the team on BarBack Pro.',
+      url: link,
+    }).catch(() => { /* closed the share sheet */ }),
+  }, 'Share');
+}
+
+const fmtDate = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
+function createdScreen() {
+  const invite = ui.team?.invite;
   return screen(
-    rotated ? navBar('New code') : null,
     h('section', { class: 'setup' },
-      h('p', { class: 'setup-kicker' }, rotated ? 'Code changed' : 'Last step'),
-      h('h2', { class: 'big-title' }, rotated ? 'Share the new code' : 'Invite your team'),
-      h('p', { class: 'muted' }, rotated
-        ? 'The old code no longer works. Every other phone will ask for this new code once. All beers and counts are kept.'
-        : 'Your team joins with this code. They don\'t need an account, and everyone sees the same counts.'),
-      h('div', { class: 'code-panel' },
-        h('span', { class: 'code-label' }, 'Team code'),
-        h('div', { class: 'code-big', 'aria-label': 'Team code' }, formatCode(code))),
-      h('div', { class: 'copy-pair' },
-        copyBtn('Copy code', formatCode(code), 'Code copied'),
-        copyBtn('Copy invite link', inviteLink(code), 'Link copied')),
-      h('p', { class: 'muted small' }, 'The invite link opens the app, asks for a name and joins the team. You can find the code again under Business & Code.'),
-      h('button', { class: 'btn primary big', onclick: () => go(isDesktop() ? 'reports' : 'count') },
-        rotated ? 'Done' : 'Go to my dashboard')),
+      h('p', { class: 'setup-kicker' }, 'Last step'),
+      h('h2', { class: 'big-title' }, 'Invite your team'),
+      h('p', { class: 'muted' }, 'Send this link to your team. They sign in once with Google or their email, and everyone sees the same counts.'),
+      invite
+        ? [
+          h('div', { class: 'code-panel' },
+            h('span', { class: 'code-label' }, `Invite link · works until ${fmtDate(invite.expires_at)}`),
+            h('div', { class: 'invite-link' }, inviteLink(invite.token))),
+          h('div', { class: 'copy-pair' },
+            copyButton('Copy invite link', inviteLink(invite.token), 'Link copied'),
+            shareButton(inviteLink(invite.token))),
+        ]
+        : h('p', { class: 'muted' }, 'You can create an invite link under Business & Team.'),
+      h('p', { class: 'muted small' }, 'You can make a new link, turn it off, or remove people any time under Business & Team.'),
+      h('button', { class: 'btn primary big', onclick: () => go(homeView()) }, 'Go to my dashboard')),
   );
 }
+
+// MARK: - Joining
 
 function joinScreen() {
   const input = h('input', {
-    type: 'text', placeholder: 'ABCD-EFGH-IJKL-…', autocapitalize: 'characters',
-    autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Master code', enterkeyhint: 'go',
+    type: 'url', placeholder: 'https://app.barbackpro.com/#invite=…', autocomplete: 'off',
+    spellcheck: 'false', 'aria-label': 'Invite link', enterkeyhint: 'go',
   });
-  input.addEventListener('input', () => {
-    const formatted = formatCode(input.value);
-    if (formatted !== input.value) input.value = formatted;
-    button.disabled = !isWellFormed(input.value);
-  });
+  const button = h('button', { class: 'btn primary big', disabled: true }, 'Continue');
+  input.addEventListener('input', () => { button.disabled = !tokenFromLink(input.value); });
   const paste = h('button', {
     class: 'btn', onclick: async () => {
       try {
-        input.value = formatCode(await navigator.clipboard.readText());
+        input.value = await navigator.clipboard.readText();
         input.dispatchEvent(new Event('input'));
       } catch {
-        ui.error = 'Couldn\'t read the clipboard. Long-press the box and paste the code instead.';
-        render();
+        setError('Couldn\'t read the clipboard. Long-press the box and paste the link instead.');
       }
     },
   }, 'Paste');
-  const button = h('button', { class: 'btn primary big', disabled: true }, 'Join');
-  button.addEventListener('click', async () => {
-    busy(button, 'Joining…');
-    try {
-      await ctx.engine.join(input.value);
-      ui.error = '';
-      ui.view = 'count';
-      render();
-    } catch (err) {
-      unbusy(button);
-      setError(messageFor(err));
-    }
-  });
-  ui.focus = 'input[aria-label="Master code"]';
+  const open = () => {
+    const token = tokenFromLink(input.value);
+    if (!token) return;
+    writeInviteToken(token);
+    ui.inviteInfo = null;
+    go('invite');
+  };
+  button.addEventListener('click', open);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !button.disabled) open(); });
   return screen(
-    navBar('', backButton('Back', () => go('home'))),
-    h('h2', { class: 'big-title' }, 'Join with a code'),
-    h('p', { class: 'muted' }, 'Enter the master code from a phone that already uses this business. Joining replaces the beers and counts on this phone with the business\'s.'),
-    h('label', { class: 'field' }, h('span', {}, 'Master code'),
-      h('div', { class: 'row-inline' }, input, paste)),
+    navBar('', backButton('Back', () => go(ctx.engine.isMember ? ui.view === 'join' && ctx.engine.status === STATUS.NO_ACCESS ? 'needsinvite' : 'business' : 'home'))),
+    h('h2', { class: 'big-title' }, 'Join your team'),
+    h('p', { class: 'muted' }, 'Ask the owner for the team\'s invite link. Opening it on this device is the easiest way in. Or paste it here.'),
+    h('label', { class: 'field' }, h('span', {}, 'Invite link'), h('div', { class: 'row-inline' }, input, paste)),
     errorLine(),
     button,
+    currentUser() ? null : h('button', { class: 'linkish center', onclick: () => { ui.auth.intro = ''; go('signin'); } }, 'Already on a team? Sign in'),
   );
 }
 
-/** Reads the code from an invite link: https://…/#join=CODE (the part after # is never sent to the server). */
-function readInvite() {
-  const m = location.hash.match(/^#join=(.+)$/);
-  return m ? normalizeCode(decodeURIComponent(m[1])) : null;
-}
-
-function clearInviteHash() {
-  history.replaceState(null, '', location.pathname + location.search);
-}
-
-function inviteLink(code) {
-  return `${location.origin}${location.pathname}#join=${normalizeCode(code)}`;
-}
-
 function inviteScreen() {
-  const { store } = ctx;
-  const hasData = store.brandList.length > 0 || store.counts.size > 0;
+  const { store, engine } = ctx;
+  const token = readInviteToken();
+  if (!token) {
+    ui.view = engine.isMember ? homeView() : 'home';
+    return screens()[ui.view]();
+  }
+  if (ui.inviteInfo === null && !ui.inviteLoading) {
+    ui.inviteLoading = true;
+    inviteInfo(token)
+      .then((info) => { ui.inviteInfo = info ?? false; })
+      .catch(() => { ui.inviteInfo = { name: null }; }) // Offline: still let them try.
+      .finally(() => { ui.inviteLoading = false; refresh(); });
+  }
+  const info = ui.inviteInfo;
+  const cancel = h('button', {
+    class: 'linkish center', onclick: () => {
+      clearInviteToken();
+      ui.inviteInfo = null;
+      ui.error = '';
+      go(engine.isMember ? homeView() : 'home');
+    },
+  }, 'Cancel');
+
+  if (info === false) {
+    return screen(
+      h('section', { class: 'home' },
+        h('img', { class: 'logo', src: 'icon-512.png', alt: '', width: 96, height: 96 }),
+        h('h1', { class: 'brand' }, 'This link has expired')),
+      h('p', { class: 'muted center' }, 'Invite links work for 7 days, and the owner can turn them off. Ask the owner for a new one.'),
+      cancel);
+  }
+
+  const bizName = info?.name;
   const nameInput = h('input', {
-    type: 'text', maxlength: MAX_PERSON_NAME, placeholder: 'e.g. Alex',
+    type: 'text', maxlength: MAX_PERSON_NAME, placeholder: 'e.g. Alex', value: store.state.userName ?? '',
     autocomplete: 'given-name', enterkeyhint: 'go', 'aria-label': 'Your name',
   });
-  const button = h('button', { class: 'btn primary big', disabled: true }, 'Join');
-  nameInput.addEventListener('input', () => { button.disabled = !cleanText(nameInput.value, MAX_PERSON_NAME); });
-  const submit = async () => {
-    busy(button, 'Joining…');
-    try {
-      await ctx.engine.join(ui.inviteCode);
-      ctx.store.setUserName(nameInput.value);
-      ui.inviteCode = null;
-      ui.error = '';
-      clearInviteHash();
-      ui.view = 'count';
+  const user = currentUser();
+  const otherBusiness = engine.isMember && store.state.businessName && store.state.businessName !== bizName;
+  const nameOk = () => !!cleanText(nameInput.value, MAX_PERSON_NAME);
+  const saveName = () => store.setUserName(nameInput.value);
+
+  let action;
+  if (user) {
+    const button = h('button', { class: 'btn primary big', disabled: !nameOk() }, `Join${bizName ? ` ${bizName}` : ''}`);
+    nameInput.addEventListener('input', () => { button.disabled = !nameOk(); });
+    const submit = async () => {
+      saveName();
+      busy(button, 'Joining…');
+      await joinWithInvite();
       render();
+    };
+    button.addEventListener('click', submit);
+    nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !button.disabled) submit(); });
+    action = [button, h('p', { class: 'muted small center signed-in' }, `Joining as ${user.email} · `, signOutLink())];
+  } else {
+    // Name first, then sign in. Signing in joins straight away (see afterSignIn).
+    nameInput.addEventListener('change', saveName);
+    nameInput.addEventListener('input', saveName);
+    action = [h('p', { class: 'muted small' }, 'Then sign in, so only your team can see your counts:'), signInPanel()];
+  }
+
+  if (!user || !store.state.userName) ui.focus = ui.focus ?? 'input[aria-label="Your name"]';
+  return screen(
+    h('section', { class: 'home' },
+      h('img', { class: 'logo', src: 'icon-512.png', alt: '', width: 96, height: 96 }),
+      h('h1', { class: 'brand' }, bizName ? `Join ${bizName}` : "You're invited"),
+      h('p', { class: 'tagline' }, 'Enter your name. Your team sees it next to the counts you enter.')),
+    h('div', { class: 'card form-card' }, h('label', { class: 'field' }, h('span', {}, 'Your name'), nameInput)),
+    otherBusiness
+      ? h('p', { class: 'warning' }, `This device is set up for ${store.state.businessName}. Joining switches it to ${bizName || 'the new team'}.`)
+      : null,
+    errorLine(),
+    ...action,
+    cancel,
+  );
+}
+
+/** A device from before sign-in whose business already has an owner: it needs that owner's invite link. */
+function needsInviteScreen() {
+  const { store } = ctx;
+  const pending = store.pendingCount;
+  return screen(
+    navBar('Invite needed'),
+    h('h2', { class: 'big-title' }, `Ask for an invite to ${store.state.businessName || 'your team'}`),
+    h('p', { class: 'muted' }, 'BarBack Pro now uses sign-in instead of a shared code. Ask the owner for the team\'s invite link and open it on this device.'),
+    pending
+      ? h('p', { class: 'card pad' }, `${pending} change${pending === 1 ? '' : 's'} on this device will be sent once you join.`)
+      : null,
+    h('button', { class: 'btn primary big', onclick: () => go('join') }, 'I have the link'),
+    h('p', { class: 'muted small center signed-in' }, `Signed in as ${currentUser()?.email ?? ''} · `, signOutLink()),
+  );
+}
+
+/** Signed in and on more than one team: choose which one this device shows. */
+function pickScreen() {
+  const { engine } = ctx;
+  const roleLabel = { owner: 'Owner', staff: 'Team member' };
+  const open = async (b, button) => {
+    busy(button, 'Opening…');
+    try {
+      await engine.openBusiness(b);
+      ui.team = null;
+      go(homeView());
     } catch (err) {
       unbusy(button);
       setError(messageFor(err));
     }
   };
-  button.addEventListener('click', submit);
-  nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !button.disabled) submit(); });
-  ui.focus = 'input[aria-label="Your name"]';
   return screen(
-    h('section', { class: 'home' },
-      h('img', { class: 'logo', src: 'icon-512.png', alt: '', width: 96, height: 96 }),
-      h('h1', { class: 'brand' }, "You're invited"),
-      h('p', { class: 'tagline' }, 'Enter your name to join the team. The counts you enter will show your name.')),
-    h('div', { class: 'card form-card' }, h('label', { class: 'field' }, h('span', {}, 'Your name'), nameInput)),
-    hasData
-      ? h('p', { class: 'warning' }, `This phone has ${store.brandList.length} beers and counts from before. Joining replaces them with the business's.`)
-      : null,
+    navBar('', engine.isMember ? backButton('Back', () => go('business')) : null),
+    h('h2', { class: 'big-title' }, 'Choose a business'),
+    h('div', { class: 'stack' },
+      ...ui.businesses.map((b) => {
+        const current = b.id === ctx.store.state.businessId;
+        const button = h('button', { class: `btn big pick-item${current ? ' on' : ''}`, onclick: (e) => open(b, e.currentTarget) },
+          h('span', {}, b.name || 'Unnamed business'),
+          h('small', {}, current ? 'On this device' : roleLabel[b.role] ?? ''));
+        return button;
+      })),
     errorLine(),
-    button,
-    h('button', {
-      class: 'linkish center', onclick: () => {
-        ui.inviteCode = null;
-        clearInviteHash();
-        go('home');
-      },
-    }, 'Cancel'),
-  );
-}
-
-function newCodeScreen() {
-  const input = h('input', {
-    type: 'text', placeholder: 'ABCD-EFGH-IJKL-…', autocapitalize: 'characters',
-    autocomplete: 'off', spellcheck: 'false', 'aria-label': 'New master code',
-  });
-  input.addEventListener('input', () => {
-    const formatted = formatCode(input.value);
-    if (formatted !== input.value) input.value = formatted;
-    button.disabled = !isWellFormed(input.value);
-  });
-  const button = h('button', { class: 'btn primary big', disabled: true }, 'Continue');
-  button.addEventListener('click', async () => {
-    busy(button, 'Checking…');
-    try {
-      await ctx.engine.enterNewCode(input.value);
-      ui.error = '';
-      ui.view = 'count';
-      render();
-    } catch (err) {
-      unbusy(button);
-      setError(messageFor(err));
-    }
-  });
-  ui.focus = 'input[aria-label="New master code"]';
-  return screen(
-    navBar('Invalid business code'),
-    h('p', { class: 'warning' }, 'This business\'s code was changed on another phone. Ask the person who rotated it for the new code, then enter it here. Your counts are kept.'),
-    h('label', { class: 'field' }, h('span', {}, 'New master code'), input),
-    errorLine(),
-    button,
-    h('button', {
-      class: 'linkish danger center', onclick: () => {
-        ctx.engine.leaveBusiness();
-        go('home');
-      },
-    }, 'Remove This Device'),
+    h('button', { class: 'linkish center', onclick: () => go('name') }, 'Start a new business'),
+    h('p', { class: 'muted small center signed-in' }, `Signed in as ${currentUser()?.email ?? ''} · `, signOutLink()),
   );
 }
 
@@ -719,12 +953,10 @@ function countScreen() {
       h('button', { class: 'icon-btn', 'aria-label': 'Open sidebar', onclick: () => { ui.drawer = true; render(); } }, icon('menu', 22)),
       h('h1', { class: 'title' }, store.state.businessName || 'Beer Count'),
       h('button', { class: `pill ${engine.status}`, onclick: () => go('business') }, statusText())),
-    engine.status === STATUS.INVALID
-      ? h('button', { class: 'banner danger', onclick: () => go('newcode') }, 'Invalid business code. Tap to enter the new one.')
-      : null,
     engine.status === STATUS.LOCKED
-      ? h('button', { class: 'banner danger', onclick: () => go('business') },
-        'Your trial has ended. Counts are saved on this phone. Ask the owner to choose a plan to keep syncing.')
+      ? h('button', { class: 'banner danger', onclick: () => go('business') }, engine.isOwner
+        ? 'Your trial has ended. Counts are saved on this device. Choose a plan to keep syncing.'
+        : 'Your trial has ended. Counts are saved on this device. Ask the owner to choose a plan to keep syncing.')
       : null,
     ui.saveFailed
       ? h('p', { class: 'banner danger' }, 'Changes couldn\'t be saved on this phone. Free up some storage, then keep counting.')
@@ -761,7 +993,7 @@ function sidebar() {
       h('h3', {}, 'More'),
       link('Edit Products', goTo('beers')),
       link('Reports', goTo('reports')),
-      link('Business & Code', goTo('business')),
+      link('Business & Team', goTo('business')),
       link('Export this day (Excel)', () => { ui.drawer = false; render(); exportReport([ui.day]); }),
       link('Export last 7 days (Excel)', () => {
         ui.drawer = false;
@@ -992,7 +1224,8 @@ function statusText() {
   switch (engine.status) {
     case STATUS.SYNCING: return 'Syncing…';
     case STATUS.OFFLINE: return pending ? `Offline · ${pending} saved` : 'Offline';
-    case STATUS.INVALID: return 'Invalid code';
+    case STATUS.SIGNED_OUT: return 'Signed out';
+    case STATUS.NO_ACCESS: return 'No access';
     case STATUS.ERROR: return 'Sync problem';
     case STATUS.LOCKED: return 'Paused';
     default:
@@ -1076,7 +1309,7 @@ function openNameSheet() {
   const button = h('button', { class: 'btn primary big', disabled: true }, 'Continue');
   input.addEventListener('input', () => { button.disabled = !cleanText(input.value, MAX_PERSON_NAME); });
   const save = () => {
-    ctx.store.setUserName(input.value);
+    ctx.engine.setMyName(cleanText(input.value, MAX_PERSON_NAME));
     ui.nameSheetOpen = false;
     closeSheet();
     render();
@@ -1085,7 +1318,7 @@ function openNameSheet() {
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !button.disabled) save(); });
   openSheet(h('div', { class: 'menu' },
     h('h2', {}, 'What\'s your name?'),
-    h('p', { class: 'muted' }, 'It\'s saved with the counts you enter, so your team can see who counted what. You can change it later on the Business screen.'),
+    h('p', { class: 'muted' }, 'It\'s shown next to the counts you enter, so your team can see who counted what. You can change it later under Business & Team.'),
     input,
     button), { dismissable: false });
   setTimeout(() => input.focus(), 50);
@@ -1280,71 +1513,41 @@ function billingCase(sub) {
   return 'billing';
 }
 
-/** Is the signed-in person this business's owner? null while that's still being checked. */
-function ownsThisBusiness() {
-  if (!currentUser()) return false;
-  if (!ui.owner.loaded) return null;
-  return ui.owner.businesses.some((b) => b.id === ctx.store.state.businessId);
-}
-
-/** The Plan card: status for everyone, plan choices and billing for the owner only. */
-function planSection(code, sub) {
-  const user = currentUser();
-  const owner = ownsThisBusiness();
+/** The Plan card, for the owner: status, plan choices and billing. */
+function planSection(sub) {
   const kind = billingCase(sub);
-  const signOutLink = h('button', {
-    class: 'linkish', onclick: async () => {
-      await signOut();
-      ui.owner = { businesses: [], sent: '', error: '', loaded: false };
-      render();
-    },
-  }, 'Sign out');
-  const signedInLine = user
-    ? h('p', { class: 'muted small signed-in' }, `Signed in as ${user.email} · `, signOutLink)
-    : null;
-
-  let body;
-  if (!user) {
-    body = [
-      h('p', { class: 'muted small' }, 'Only the business owner can choose a plan or manage billing. Your team never needs to sign in.'),
-      h('button', { class: 'btn', onclick: openOwner }, 'Owner sign-in'),
-    ];
-  } else if (owner === false) {
-    body = [h('p', { class: 'muted small' }, 'This account doesn\'t own this business. Sign out and sign in with the owner\'s email to manage the plan.')];
-  } else if (kind === 'included') {
-    body = [h('p', { class: 'muted small' }, 'This business was set up before paid plans started, so the plan is included at no charge. Nothing to manage.')];
-  } else {
-    body = [planPicker(code, kind)];
-  }
+  const body = kind === 'included'
+    ? h('p', { class: 'muted small' }, 'This business was set up before paid plans started, so the plan is included at no charge. Nothing to manage.')
+    : planPicker(kind);
   return h('section', { class: 'card form-card' },
     h('h2', {}, 'Plan'),
     h('p', {}, planText(sub)),
-    ...body,
-    signedInLine);
+    body);
 }
 
 /** Plan buttons for the owner. Opens Stripe Checkout, or Stripe's billing page once a subscription exists. */
-function planPicker(code, kind) {
+function planPicker(kind) {
+  const business_id = ctx.store.state.businessId;
   let interval = ui.billingInterval ?? 'month';
   const error = h('p', { class: 'banner danger', style: 'display:none' });
   const showError = (e) => { error.textContent = e.message; error.style.display = ''; };
-  const busy = (buttons, on) => buttons.forEach((b) => { b.disabled = on; });
+  const setBusy = (buttons, on) => buttons.forEach((b) => { b.disabled = on; });
   const startCheckout = async (plan, buttons) => {
     error.style.display = 'none';
-    busy(buttons, true);
+    setBusy(buttons, true);
     try {
-      const { url } = await ownerFunction('create-checkout', { code, plan, interval });
+      const { url } = await ownerFunction('create-checkout', { business_id, plan, interval });
       location.href = url;
     } catch (e) {
       showError(e);
-      busy(buttons, false);
+      setBusy(buttons, false);
     }
   };
   const openPortal = async (button) => {
     error.style.display = 'none';
     button.disabled = true;
     try {
-      const { url } = await ownerFunction('customer-portal', { code });
+      const { url } = await ownerFunction('customer-portal', { business_id });
       location.href = url;
     } catch (e) {
       showError(e);
@@ -1393,127 +1596,134 @@ function planText(sub) {
   return `Plan: ${names[sub.plan] ?? sub.plan}.`;
 }
 
-// MARK: - Owner account
+// MARK: - Team (owner)
 
-function openOwner() {
-  ui.owner.error = '';
-  go('owner');
-  loadOwnerData().then(refresh);
-}
-
-/** Loads the businesses the signed-in person owns (none if they're not signed in). */
-async function loadOwnerData() {
-  if (!currentUser()) {
-    ui.owner.businesses = [];
-    ui.owner.loaded = false;
-    return;
-  }
+/** Loads the team and the invite link for the owner's Team card. */
+async function loadTeam() {
+  const bid = ctx.store.state.businessId;
+  ui.team = { ...(ui.team ?? {}), loading: true, error: '' };
   try {
-    ui.owner.businesses = (await ownerRpc('my_businesses', {})) ?? [];
-    ui.owner.loaded = true;
+    const [members, invite] = await Promise.all([api.members(bid), api.getInvite(bid)]);
+    ui.team = { members: members ?? [], invite, loaded: true, loading: false, error: '' };
   } catch (err) {
-    ui.owner.error = friendlyOwnerError(err.message);
+    ui.team = { ...(ui.team ?? {}), members: ui.team?.members ?? [], loaded: true, loading: false, error: messageFor(err) };
   }
+  refresh();
 }
 
-function friendlyOwnerError(message) {
-  if (/already_has_owner/.test(message)) return 'This business already has an owner. Ask the owner to add you.';
-  if (/not_signed_in|Sign in first|sign-in has ended|expired/i.test(message)) return 'Your sign-in has ended. Send yourself a new link.';
-  return message;
+function ago(iso) {
+  if (!iso) return 'Not active yet';
+  const mins = Math.round((Date.now() - new Date(iso)) / 60000);
+  if (mins < 10) return 'Active now';
+  if (mins < 60) return `Active ${mins} min ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `Active ${hours} hour${hours === 1 ? '' : 's'} ago`;
+  const days = Math.round(hours / 24);
+  if (days < 30) return `Active ${days} day${days === 1 ? '' : 's'} ago`;
+  return `Active ${fmtDate(iso)}`;
 }
 
-function ownerScreen() {
-  const { store } = ctx;
-  const user = currentUser();
-  const done = h('button', {
-    class: 'linkish',
-    onclick: () => {
-      if (readPending()) { clearPending(); ui.owner.intro = ''; go('name'); } else go('business');
-    },
-  }, 'Done');
-  const errorText = ui.owner.error ? h('p', { class: 'error', role: 'alert' }, ui.owner.error) : null;
-
-  if (!user) {
-    const emailInput = h('input', {
-      type: 'email', placeholder: 'you@example.com', autocomplete: 'email',
-      inputmode: 'email', enterkeyhint: 'send', 'aria-label': 'Email address',
-    });
-    const send = async () => {
-      const email = emailInput.value.trim();
-      if (!email) return;
-      busy(button, 'Sending…');
-      try {
-        await sendSignInLink(email);
-        ui.owner.sent = email;
-        ui.owner.error = '';
-      } catch (err) {
-        unbusy(button);
-        ui.owner.error = err.message;
-      }
-      render();
-    };
-    const button = h('button', { class: 'btn primary big', onclick: send }, 'Send sign-in link');
-    emailInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
-    ui.focus = 'input[aria-label="Email address"]';
-    return screen(
-      navBar('Owner account', null, done),
-      ui.owner.intro ? h('p', { class: 'big-intro' }, ui.owner.intro) : null,
-      h('p', { class: 'muted' }, 'The owner signs in to manage billing and the team. We email you a link, so there is no password.'),
-      h('button', { class: 'btn big', onclick: () => { location.href = googleSignInUrl(); } }, 'Continue with Google'),
-      h('p', { class: 'muted small center' }, 'or sign in with an email link, no password'),
-      ui.owner.sent ? h('p', { class: 'card pad' }, `Check ${ui.owner.sent} for a sign-in link, and open it on this device.`) : null,
-      h('label', { class: 'card form-card field' }, h('span', {}, 'Email'), emailInput),
-      errorText,
-      button,
-    );
-  }
-
-  const thisOwned = ui.owner.businesses.some((b) => b.id === store.state.businessId);
-  const claim = async () => {
-    busy(claimButton, 'Claiming…');
+function inviteCard() {
+  const bid = ctx.store.state.businessId;
+  const invite = ui.team?.invite;
+  const make = async (button, replacing) => {
+    if (replacing) {
+      const ok = await confirmDialog({
+        title: 'Make a new invite link?',
+        body: 'The current link stops working. Anyone already on the team stays on it.',
+        action: 'New Link',
+      });
+      if (!ok) return;
+    }
+    busy(button, 'Creating…');
     try {
-      await ownerRpc('claim_business', { code: store.state.code });
-      ui.owner.error = '';
-      await loadOwnerData();
+      ui.team.invite = await api.newInvite(bid);
     } catch (err) {
-      ui.owner.error = friendlyOwnerError(err.message);
+      ui.team.error = messageFor(err);
     }
     render();
   };
-  const claimButton = h('button', { class: 'btn primary big', onclick: claim }, 'Claim this business');
-  const logout = async () => {
-    await signOut();
-    ui.owner = { businesses: [], sent: '', error: '', loaded: false };
+  const turnOff = async () => {
+    const ok = await confirmDialog({
+      title: 'Turn off the invite link?',
+      body: 'Nobody new can join until you make a new link. Everyone already on the team stays on it.',
+      action: 'Turn Off',
+    });
+    if (!ok) return;
+    try {
+      await api.turnOffInvite(bid);
+      ui.team.invite = null;
+    } catch (err) {
+      ui.team.error = messageFor(err);
+    }
     render();
   };
-
-  return screen(
-    navBar('Owner account', null, done),
-    h('section', { class: 'card form-card' },
-      h('h2', {}, 'Signed in'),
-      h('p', {}, user.email),
-      h('button', { class: 'btn', onclick: logout }, 'Sign out')),
-    h('section', { class: 'card form-card' },
-      h('h2', {}, 'Your businesses'),
-      ui.owner.businesses.length
-        ? h('ul', {}, ...ui.owner.businesses.map((b) => h('li', {}, b.name || '(no name)')))
-        : h('p', { class: 'muted' }, 'None yet.')),
-    thisOwned
-      ? h('p', { class: 'card pad' }, `You own ${store.state.businessName || 'this business'}.`)
-      : h('section', { class: 'card form-card' },
-        h('h2', {}, 'This phone\'s business'),
-        h('p', {}, `${store.state.businessName || 'This business'} doesn't have an owner signed in yet. Claim it to manage it.`),
-        claimButton,
-        h('p', { class: 'muted small' }, 'The first owner to claim a business keeps it.')),
-    errorText,
-  );
+  if (!invite) {
+    const button = h('button', { class: 'btn primary', onclick: (e) => make(e.currentTarget, false) }, 'Create invite link');
+    return h('div', { class: 'invite-card' },
+      h('p', { class: 'muted small' }, 'No invite link is on, so nobody new can join.'),
+      button);
+  }
+  const link = inviteLink(invite.token);
+  return h('div', { class: 'invite-card' },
+    h('div', { class: 'invite-link' }, link),
+    h('div', { class: 'copy-pair' }, copyButton('Copy link', link, 'Copied'), shareButton(link)),
+    h('p', { class: 'muted small' }, `Works until ${fmtDate(invite.expires_at)}. Anyone who opens it signs in and joins, so share it only with your team.`),
+    h('div', { class: 'row-inline' },
+      h('button', { class: 'linkish', onclick: (e) => make(e.currentTarget, true) }, 'New link'),
+      h('button', { class: 'linkish', onclick: turnOff }, 'Turn off')));
 }
 
-// MARK: - Business & code
+function memberRow(m) {
+  const bid = ctx.store.state.businessId;
+  const remove = async (button) => {
+    const who = m.name || m.email || 'this person';
+    const ok = await confirmDialog({
+      title: `Remove ${who}?`,
+      body: `${who} loses access straight away, and their device forgets this business at its next sync. Counts they entered are kept.`,
+      action: 'Remove', danger: true,
+    });
+    if (!ok) return;
+    busy(button, 'Removing…');
+    try {
+      await api.removeMember(bid, m.user_id);
+      ui.team.members = ui.team.members.filter((x) => x.user_id !== m.user_id);
+    } catch (err) {
+      ui.team.error = messageFor(err);
+    }
+    render();
+  };
+  return h('li', { class: 'member' },
+    h('div', { class: 'member-who' },
+      h('span', { class: 'member-name' }, m.name || m.email || 'Unnamed', m.me ? ' (you)' : ''),
+      h('small', { class: 'muted' }, [m.name ? m.email : null, m.role === 'owner' ? 'Owner' : ago(m.last_seen_at)].filter(Boolean).join(' · '))),
+    m.role === 'staff'
+      ? h('button', { class: 'btn small danger', onclick: (e) => remove(e.currentTarget) }, 'Remove')
+      : null);
+}
+
+function teamSection() {
+  if (!ui.team?.loaded && !ui.team?.loading) loadTeam();
+  const t = ui.team ?? {};
+  return h('section', { class: 'card form-card' },
+    h('h2', {}, 'Team'),
+    h('h3', { class: 'sub-h' }, 'Invite link'),
+    t.loaded ? inviteCard() : h('p', { class: 'muted small' }, 'Loading…'),
+    h('h3', { class: 'sub-h' }, `People${t.members?.length ? ` · ${t.members.length}` : ''}`),
+    t.loaded
+      ? h('ul', { class: 'member-list' }, ...(t.members ?? []).map(memberRow))
+      : null,
+    t.error ? h('p', { class: 'error', role: 'alert' }, t.error) : null,
+    h('p', { class: 'muted small' }, 'Remove someone when they leave. Everyone else stays signed in.'));
+}
+
+// MARK: - Business & team
 
 function businessScreen() {
   const { store, engine } = ctx;
   const s = store.state;
+  const owner = engine.isOwner;
+  const user = currentUser();
 
   const nameInput = h('input', {
     type: 'text', value: s.businessName ?? '', maxlength: MAX_BUSINESS_NAME,
@@ -1527,7 +1737,7 @@ function businessScreen() {
     placeholder: 'Your name', 'aria-label': 'Your name', enterkeyhint: 'done',
     onchange: (e) => {
       const clean = cleanText(e.target.value, MAX_PERSON_NAME);
-      if (clean) store.setUserName(clean);
+      if (clean) engine.setMyName(clean);
       e.target.value = store.state.userName;
     },
   });
@@ -1536,99 +1746,85 @@ function businessScreen() {
     ? new Date(s.lastSynced).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })
     : 'Never';
 
+  // Switch business: only offered when this account belongs to more than one.
+  if (user && !ui.businessesLoaded) {
+    ui.businessesLoaded = true;
+    api.myBusinesses().then((list) => { ui.businesses = list ?? []; refresh(); }).catch(() => { ui.businessesLoaded = false; });
+  }
+
   return screen(
-    navBar('Business & Code', null, h('button', { class: 'linkish', onclick: () => go('count') }, 'Done')),
+    navBar('Business & Team', null, h('button', { class: 'linkish', onclick: () => go(homeView()) }, 'Done')),
     h('section', { class: 'card form-card' },
       h('h2', {}, 'Business name'),
-      nameInput,
-      h('p', { class: 'muted small' }, 'Shown at the top of the screen on every device in your team.'),
+      owner ? nameInput : h('p', {}, s.businessName || 'Unnamed business'),
+      h('p', { class: 'muted small' }, owner ? 'Shown at the top of the screen for everyone on your team.' : 'Only the owner can change the name.'),
     ),
     h('section', { class: 'card form-card' },
       h('h2', {}, 'Your name'),
       userInput,
-      h('p', { class: 'muted small' }, 'Saved with the counts you enter on this device, so your team can see who counted what.'),
+      h('p', { class: 'muted small' }, 'Shown next to the counts you enter, so your team can see who counted what.'),
     ),
-    planSection(s.code, engine.subscription),
-    h('section', { class: 'card form-card' },
-      h('h2', {}, 'Invite link'),
-      h('button', {
-        class: 'btn', onclick: async (e) => {
-          const ok = await copyText(inviteLink(s.code ?? ''));
-          e.currentTarget.textContent = ok ? 'Copied' : 'Copy failed';
-        },
-      }, icon('copy', 18), ' Copy Invite Link'),
-      h('p', { class: 'muted small' }, 'Opens the app, asks for a name and joins the team. Anyone with this link can join, so share it only with your team. Rotating the code stops old links working.'),
-    ),
-    h('section', { class: 'card form-card' },
-      h('h2', {}, 'Master code'),
-      h('div', { class: 'code-big small' }, formatCode(s.code ?? '')),
-      h('button', {
-        class: 'btn', onclick: async (e) => {
-          const ok = await copyText(formatCode(s.code ?? ''));
-          e.currentTarget.textContent = ok ? 'Copied' : 'Copy failed';
-        },
-      }, icon('copy', 18), ' Copy Code'),
-      h('p', { class: 'muted small' }, 'Share this code with your team. Anyone with it can see and change the counts, so keep it private.'),
-    ),
+    owner ? planSection(engine.subscription) : null,
+    owner ? teamSection() : null,
     h('section', { class: 'card form-card' },
       h('h2', {}, 'Sync'),
       h('p', {}, `Status: ${statusText()}`),
       h('p', { class: 'muted small' }, `Last synced: ${last}`),
-      h('button', {
-        class: 'btn', onclick: () => engine.syncNow(),
-      }, 'Sync Now'),
+      h('button', { class: 'btn', onclick: () => engine.syncNow() }, 'Sync Now'),
+    ),
+    h('section', { class: 'card form-card' },
+      h('h2', {}, 'Account'),
+      h('p', {}, user?.email ?? ''),
+      h('p', { class: 'muted small' }, owner ? 'You own this business.' : 'You\'re on this team.'),
+      ui.businesses.length > 1
+        ? h('button', { class: 'btn', onclick: () => go('pick') }, 'Switch business')
+        : null,
+      h('button', { class: 'btn', onclick: confirmSignOut }, 'Sign out'),
+      h('p', { class: 'muted small' }, 'Signing out removes this business from this device until you sign in again.'),
     ),
     h('section', { class: 'card form-card' },
       h('h2', {}, 'Danger zone'),
-      h('button', {
-        class: 'btn danger', onclick: async () => {
-          const ok = await confirmDialog({
-            title: 'Rotate the code?',
-            body: 'This phone gets a new code and the current one stops working. Every other phone will show "Invalid business code" until the new code is entered on it. All beers and counts are kept.',
-            action: 'Rotate Code', danger: true,
-          });
-          if (!ok) return;
-          try {
-            const code = await engine.rotateCode();
-            ui.createdCode = code;
-            ui.createdMode = 'rotated';
-            go('created');
-          } catch (err) {
-            setError(messageFor(err));
-          }
-        },
-      }, icon('copy', 18), ' Rotate Code'),
-      h('p', { class: 'muted small' }, 'Rotate if the code may have been shared with someone who shouldn\'t have it.'),
-      h('button', {
-        class: 'btn danger', onclick: async () => {
-          const ok = await confirmDialog({
-            title: `Remove this device from ${s.businessName || 'this business'}?`,
-            body: 'This device stops syncing and forgets the team code. Nothing is deleted for the rest of your team. Any counts on this device that haven\'t synced yet won\'t be sent.',
-            action: 'Remove Device', danger: true,
-          });
-          if (!ok) return;
-          engine.leaveBusiness();
-          go('home');
-        },
-      }, 'Remove This Device'),
-      h('p', { class: 'muted small' }, 'Use this on a phone or computer that\'s being handed on, or shouldn\'t see your counts any more. To join again, enter the team code.'),
-      h('button', {
-        class: 'btn danger', onclick: async () => {
-          const ok = await confirmDialog({
-            title: 'Delete this business?',
-            body: 'All beers and counts will be permanently deleted from the server and this phone, for everyone using this business. This can\'t be undone. Export a report first if you need one.',
-            action: 'Delete Forever', danger: true, typeToConfirm: 'DELETE',
-          });
-          if (!ok) return;
-          try {
-            await engine.deleteBusiness();
-            go('home');
-          } catch (err) {
-            setError(messageFor(err));
-          }
-        },
-      }, 'Delete Business'),
-      h('p', { class: 'muted small' }, 'Permanently deletes this business, its beer list and all counts from the server and from this device. Other devices lose access.'),
+      owner
+        ? [
+          h('button', {
+            class: 'btn danger', onclick: async () => {
+              const ok = await confirmDialog({
+                title: 'Delete this business?',
+                body: 'All beers and counts will be permanently deleted for everyone on the team. This can\'t be undone. Export a report first if you need one.',
+                action: 'Delete Forever', danger: true, typeToConfirm: 'DELETE',
+              });
+              if (!ok) return;
+              try {
+                await engine.deleteBusiness();
+                ui.team = null;
+                ui.businessesLoaded = false;
+                go('home');
+              } catch (err) {
+                setError(messageFor(err));
+              }
+            },
+          }, 'Delete Business'),
+          h('p', { class: 'muted small' }, 'Permanently deletes this business, its beer list and all counts, for everyone.'),
+        ]
+        : [
+          h('button', {
+            class: 'btn danger', onclick: async () => {
+              const ok = await confirmDialog({
+                title: `Leave ${s.businessName || 'this team'}?`,
+                body: 'You lose access, and this device forgets the business. Counts you entered stay with the team. To come back, ask the owner for the invite link.',
+                action: 'Leave Team', danger: true,
+              });
+              if (!ok) return;
+              try {
+                await engine.leaveTeam();
+                ui.businessesLoaded = false;
+                go('home');
+              } catch (err) {
+                setError(messageFor(err));
+              }
+            },
+          }, 'Leave Team'),
+        ],
     ),
     errorLine(),
   );

@@ -1,5 +1,5 @@
-// Where the shared sheet lives. The publishable key is meant to be public: the database
-// only allows calls to functions that check the master code. Never put a secret key here.
+// Where the shared sheet lives. The publishable key is meant to be public: the database only
+// allows calls to functions that check the caller is a signed-in member. Never put a secret key here.
 export const SUPABASE_URL = 'https://xapesknbkuygjreldojp.supabase.co';
 export const SUPABASE_KEY = 'sb_publishable_SBYrnIHKDOE-8hHnsacmJQ_kfMNPXkZ';
 
