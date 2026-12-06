@@ -3,7 +3,7 @@
 
 **Last updated:** [date]
 
-This policy explains what information BarBack Pro uses, why, and how it is protected. BarBack Pro is run by [company name] ("we", "us").
+This policy explains what information BarBack Pro uses, why, and how it is protected. BarBack Pro is run by Chumak Consulting ("we", "us").
 
 ## What we collect
 - **Business information:** the business name, the list of beers, wine and liquor, and the counts and sales entered for each area and day.
