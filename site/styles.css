@@ -1023,3 +1023,35 @@ input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px 
   white-space: nowrap;
 }
 .area-tab.on { background: var(--primary); color: var(--accent-ink); border-color: transparent; }
+
+/* Splash: shown on launch until the business is ready, for at least 1.5 seconds. */
+#splash {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  background: var(--bg);
+  transition: opacity 0.35s var(--ease), visibility 0.35s;
+}
+#splash.done { opacity: 0; visibility: hidden; pointer-events: none; }
+.splash-name { font-size: 18px; font-weight: 500; letter-spacing: -0.01em; color: var(--text); }
+.splash-track { width: 180px; height: 4px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.splash-fill {
+  height: 100%;
+  width: 0;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--accent), var(--live));
+  animation: splash-grow 1.8s var(--ease) infinite;
+}
+@keyframes splash-grow {
+  0% { width: 0; }
+  100% { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash-fill { animation: none; width: 100%; }
+  #splash { transition: none; }
+}

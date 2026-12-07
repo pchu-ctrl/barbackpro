@@ -5,11 +5,29 @@ import { requestPersistence } from './db.js';
 import { init } from './ui.js';
 import { loadSession } from './auth.js';
 
+const SPLASH_MIN_MS = 1500;
+const startedAt = performance.now();
+
+/** Holds the splash until at least SPLASH_MIN_MS have passed since the page started. */
+async function waitForSplash() {
+  const left = SPLASH_MIN_MS - (performance.now() - startedAt);
+  if (left > 0) await new Promise((resolve) => setTimeout(resolve, left));
+}
+
+function hideSplash() {
+  const splash = document.getElementById('splash');
+  if (!splash || splash.classList.contains('done')) return;
+  splash.classList.add('done');
+  setTimeout(() => splash.remove(), 400);
+}
+
 async function start() {
   const store = new LocalStore();
   try {
     await store.load();
   } catch (err) {
+    await waitForSplash();
+    hideSplash();
     document.getElementById('app').replaceChildren(
       Object.assign(document.createElement('main'), { className: 'screen' }),
     );
@@ -21,7 +39,12 @@ async function start() {
 
   await loadSession(); // Before anything syncs: every request carries the signed-in person's token.
   const engine = new SyncEngine(store);
-  await init({ store, engine });
+  try {
+    await init({ store, engine });
+  } finally {
+    await waitForSplash();
+    hideSplash();
+  }
   engine.start();
   requestPersistence();
   if (engine.isMember) engine.syncNow();
@@ -56,4 +79,6 @@ function watchForUpdates() {
     .catch((err) => console.error('Offline cache not available', err));
 }
 
+// Never leave the splash up for good, even if something above fails.
+setTimeout(hideSplash, 8000);
 start();

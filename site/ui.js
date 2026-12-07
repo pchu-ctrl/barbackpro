@@ -947,7 +947,7 @@ function countScreen() {
       body = h('div', { class: 'sections' }, ...r.blocks);
     }
   } else {
-    body = h('button', { class: 'btn primary big add-beers', onclick: () => go('beers') }, 'Add Beers');
+    body = h('button', { class: 'linkish center add-products', onclick: () => go('beers') }, '+ Add Products');
   }
 
   return countScreenEl(

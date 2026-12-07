@@ -61,7 +61,7 @@ body::before {
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background-image: url("img/doodle-tile.svg?v=20261207e");
+  background-image: url("img/doodle-tile.svg?v=20261207f");
   background-size: 160px 160px;
   opacity: 0.05;
   -webkit-mask-image: radial-gradient(ellipse at center, transparent 0%, transparent 30%, #000 85%);
@@ -96,6 +96,7 @@ a { color: var(--accent); text-underline-offset: 3px; }
   -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line);
 }
+.top-actions { display: flex; align-items: center; gap: 8px; }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 500; font-size: 15px; }
 .brand img { border-radius: 7px; width: 28px; height: 28px; }
 
