@@ -469,10 +469,13 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   height: 120px;
   border-radius: 27px;
   box-shadow: 0 14px 30px -8px rgba(11, 53, 51, 0.35), 0 1px 2px rgba(0, 0, 0, 0.10);
-  animation: logo-in 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both, logo-float 6s ease-in-out 1s infinite;
 }
-.brand { margin-top: 14px; font-size: 26px; font-weight: 500; letter-spacing: -0.01em; animation: fade-up 0.8s 0.15s both; }
-.tagline { color: var(--muted); font-size: 14px; animation: fade-up 0.8s 0.3s both; }
+/* Welcome screen only: these animations must not replay on the top-left logo in the app. */
+.home .logo { animation: logo-in 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both, logo-float 6s ease-in-out 1s infinite; }
+.brand { margin-top: 14px; font-size: 26px; font-weight: 500; letter-spacing: -0.01em; }
+.home .brand { animation: fade-up 0.8s 0.15s both; }
+.tagline { color: var(--muted); font-size: 14px; }
+.home .tagline { animation: fade-up 0.8s 0.3s both; }
 .home-actions { margin-top: 10px; }
 .how { padding: 14px 16px 16px; margin-top: 6px; }
 .how h2 { font-size: 12px; font-weight: 400; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; }
@@ -1054,4 +1057,43 @@ input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px 
 @media (prefers-reduced-motion: reduce) {
   .splash-fill { animation: none; width: 100%; }
   #splash { transition: none; }
+}
+
+/* Reports: date window picker */
+.report-range { display: flex; justify-content: center; margin: 0 0 6px; }
+.range-trigger { font-weight: 500; }
+.range-caret { color: var(--muted); }
+.report-picker {
+  margin: 10px auto 16px;
+  max-width: 640px;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+  padding: 14px;
+}
+.picker-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.picker-option {
+  appearance: none; border: 1px solid var(--line); background: var(--card-2); color: var(--text);
+  border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer;
+}
+.picker-option.on { background: var(--primary); color: var(--accent-ink); border-color: transparent; }
+.calendar { user-select: none; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.cal-title { font-weight: 500; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; }
+.cal-week span { font-size: 12px; color: var(--muted); padding: 4px 0; }
+.cal-day {
+  appearance: none; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px;
+  height: 34px; border-radius: 8px; cursor: pointer; font-variant-numeric: tabular-nums;
+}
+.cal-day.in { background: var(--accent-soft); }
+.cal-day.edge { background: var(--primary); color: var(--accent-ink); }
+.cal-day.today { box-shadow: inset 0 0 0 1px var(--accent); }
+.cal-day:disabled { color: var(--faint); cursor: default; background: transparent; box-shadow: none; }
+.cal-hint { margin-top: 10px; }
+.picker-done { display: flex; justify-content: flex-end; margin-top: 10px; }
+@media (min-width: 640px) {
+  .report-picker { grid-template-columns: 170px 1fr; }
+  .picker-presets { flex-direction: column; flex-wrap: nowrap; }
+  .picker-option { text-align: left; border-radius: 8px; }
 }

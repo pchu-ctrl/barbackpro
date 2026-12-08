@@ -9,7 +9,7 @@ import { readBeerNames, planImport } from './importer.js';
 import { STATUS, MembershipError } from './sync.js';
 import { SyncError, api, inviteInfo } from './api.js';
 import { currentUser, sendSignInLink, verifyEmailCode, finishSignInFromUrl, signOut, ownerFunction, googleSignInUrl } from './auth.js';
-import { weekData, bestSellers, biggestVariances, pieChart, varianceBars, dailyBars } from './reports.js';
+import { reportData, dayRange, firstCountDay, bestSellers, biggestVariances, pieChart, varianceBars, dailyBars, bucketDayRows } from './reports.js';
 
 const ctx = { store: null, engine: null };
 const ui = {
@@ -32,6 +32,7 @@ const ui = {
   collapsed: new Set(),   // sections folded up on the count screen
   drawer: false,          // sidebar open
   addSection: 'beer',     // section new beers are added to
+  report: { preset: 'last7', from: null, to: null, pending: null, open: false, month: null, lastClick: null },
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -362,7 +363,7 @@ function render() {
   const trial = trialBanner();
   if (trial) page.prepend(trial);
   // Ease in only when the screen changes, not on every redraw while counting.
-  const screenKey = ui.view === 'count' ? `count:${ui.area}` : ui.view;
+  const screenKey = ui.view;
   if (screenKey !== lastScreenKey) page.classList.add('enter');
   lastScreenKey = screenKey;
   const focused = ['setup', 'created', 'signin', 'invite', 'needsinvite', 'pick', 'join'].includes(ui.view); // Full screen, without the dashboard around it.
@@ -430,7 +431,6 @@ function desktopShell(page) {
       item('Reports', ui.view === 'reports', () => go('reports')),
       section('Counts'),
       ...store.areaList.map((a) => item(a.name, ui.view === 'count' && ui.area === a.id, () => showArea(a.id))),
-      section('Business'),
       item('Deliveries', ui.view === 'count' && ui.area === 'delivered', () => showArea('delivered')),
       item('Sales', ui.view === 'count' && ui.area === 'sales', () => showArea('sales')),
       section('Manage'),
@@ -963,7 +963,7 @@ function countScreen() {
     ui.saveFailed
       ? h('p', { class: 'banner danger' }, 'Changes couldn\'t be saved on this phone. Free up some storage, then keep counting.')
       : null,
-    wide ? h('h2', { class: 'area-title' }, areaTitle(ui.area)) : areaSwitcher(),
+    areaSwitcher(),
     dayBar(),
     daily || wide ? null : segmented(['am', 'pm'].map((s) => ({ id: s, label: s.toUpperCase() })), ui.session, (id) => {
       ui.session = id;
@@ -989,10 +989,9 @@ function sidebar() {
       syncPill(),
       h('h3', {}, 'Areas'),
       ...store.areaList.map((a) => item(a.name, null, ui.area === a.id, () => setArea(a.id))),
-      h('button', { class: 'side-add', onclick: goTo('areas') }, 'Manage areas'),
-      h('h3', {}, 'Business'),
       item('Deliveries', null, ui.area === 'delivered', () => setArea('delivered')),
       item('Sales', null, ui.area === 'sales', () => setArea('sales')),
+      h('button', { class: 'side-add', onclick: goTo('areas') }, 'Manage areas'),
       h('h3', {}, 'More'),
       link('Edit Products', goTo('beers')),
       link('Reports', goTo('reports')),
@@ -1231,7 +1230,10 @@ function counter(beer, unit, value, session = ui.session) {
     h('input', {
       type: 'number', inputmode: 'numeric', min: '0', value: String(value),
       class: value ? '' : 'zero', 'aria-label': `${beer.name}, ${unit.label}`,
-      onfocus: (e) => e.target.select(),
+      // Select the whole number on tap, and keep the browser from placing the cursor after it.
+      onfocus: (e) => setTimeout(() => e.target.select(), 0),
+      onmouseup: (e) => e.preventDefault(),
+      onclick: (e) => e.target.select(),
       onchange: (e) => {
         const n = Math.max(0, Math.floor(Number(e.target.value) || 0));
         e.target.value = String(n);
@@ -1477,17 +1479,127 @@ function showImportPlan(plan, section = 'beer') {
 
 // MARK: - Reports
 
+const REPORT_PRESETS = [
+  { key: 'today', label: 'Today' },
+  { key: 'yesterday', label: 'Yesterday' },
+  { key: 'last7', label: 'Last 7 days' },
+  { key: 'last30', label: 'Last 30 days' },
+  { key: 'all', label: 'All time' },
+];
+
+const shortDay = (day) => dayFromString(day).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
+/** The window the reports show: { from, to, label }. Presets are relative to today. */
+function reportWindow(store) {
+  const r = ui.report;
+  const today = localDay();
+  if (r.preset === 'custom') {
+    const from = r.from ?? addDays(today, -6);
+    const to = r.to ?? from;
+    return { from, to, label: from === to ? shortDay(from) : `${shortDay(from)} to ${shortDay(to)}` };
+  }
+  const preset = REPORT_PRESETS.find((p) => p.key === r.preset) ?? REPORT_PRESETS[2];
+  const from = {
+    today, yesterday: addDays(today, -1), last7: addDays(today, -6), last30: addDays(today, -29),
+    all: firstCountDay(store) ?? today,
+  }[preset.key];
+  return { from, to: preset.key === 'yesterday' ? from : today, label: preset.label };
+}
+
+function choosePreset(key) {
+  Object.assign(ui.report, { preset: key, open: false, pending: null, month: null });
+  render();
+}
+
+/** Click one day to start a window, click another to finish it. Clicking the same day twice quickly shows just that day. */
+function pickReportDay(day) {
+  const r = ui.report;
+  const now = Date.now();
+  const double = r.lastClick && r.lastClick.day === day && now - r.lastClick.at < 450;
+  r.lastClick = { day, at: now };
+  r.preset = 'custom';
+  if (double) {
+    Object.assign(r, { from: day, to: day, pending: null });
+  } else if (r.pending) {
+    const [a, b] = [r.pending, day].sort();
+    Object.assign(r, { from: a, to: b, pending: null });
+  } else {
+    Object.assign(r, { from: day, to: day, pending: day });
+  }
+  render();
+}
+
+function reportCalendar(win) {
+  const r = ui.report;
+  const today = localDay();
+  const shownMonth = r.month ?? win.from.slice(0, 7) + '-01';
+  const [y, m] = shownMonth.split('-').map(Number);
+  const firstWeekday = new Date(y, m - 1, 1).getDay();
+  const daysInMonth = new Date(y, m, 0).getDate();
+  const label = new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  const thisMonth = today.slice(0, 7);
+  const nextAllowed = shownMonth.slice(0, 7) < thisMonth;
+  const move = (n) => {
+    const d = new Date(y, m - 1 + n, 1);
+    r.month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+    render();
+  };
+  const cells = [];
+  for (let i = 0; i < firstWeekday; i += 1) cells.push(h('span', { class: 'cal-blank' }));
+  for (let d = 1; d <= daysInMonth; d += 1) {
+    const iso = `${shownMonth.slice(0, 7)}-${String(d).padStart(2, '0')}`;
+    const future = iso > today;
+    const inWindow = iso >= win.from && iso <= win.to;
+    const edge = iso === win.from || iso === win.to;
+    const classes = ['cal-day', inWindow ? 'in' : '', edge ? 'edge' : '', iso === today ? 'today' : ''].join(' ');
+    cells.push(h('button', {
+      class: classes.trim(), disabled: future, 'aria-label': shortDay(iso),
+      'aria-pressed': String(inWindow), onclick: () => pickReportDay(iso),
+    }, String(d)));
+  }
+  return h('div', { class: 'calendar' },
+    h('div', { class: 'cal-head' },
+      h('button', { class: 'icon-btn', 'aria-label': 'Previous month', onclick: () => move(-1) }, icon('prev', 18)),
+      h('span', { class: 'cal-title' }, label),
+      h('button', { class: 'icon-btn', 'aria-label': 'Next month', disabled: !nextAllowed, onclick: () => move(1) }, icon('next', 18))),
+    h('div', { class: 'cal-grid cal-week' }, ...['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d) => h('span', {}, d))),
+    h('div', { class: 'cal-grid' }, ...cells),
+    h('p', { class: 'muted small cal-hint' }, r.pending ? `Now pick the last day, or double-click one day.` : 'Click a start day, then an end day. Double-click one day to see just that day.'));
+}
+
+function reportPanel(win) {
+  const r = ui.report;
+  return h('section', { class: 'card report-picker', role: 'dialog', 'aria-label': 'Choose dates' },
+    h('div', { class: 'picker-presets' },
+      ...REPORT_PRESETS.map((p) => h('button', {
+        class: `picker-option${r.preset === p.key ? ' on' : ''}`,
+        onclick: () => choosePreset(p.key),
+      }, p.label)),
+      h('button', { class: `picker-option${r.preset === 'custom' ? ' on' : ''}`, onclick: () => { r.preset = 'custom'; r.month = win.from.slice(0, 7) + '-01'; render(); } }, 'Pick dates')),
+    h('div', { class: 'picker-cal' },
+      reportCalendar(win),
+      h('div', { class: 'picker-done' },
+        h('button', { class: 'btn small', onclick: () => { r.open = false; r.pending = null; render(); } }, 'Done'))));
+}
+
 function reportsScreen() {
-  const data = weekData(ctx.store);
-  const from = dayFromString(data.from).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  const to = dayFromString(data.to).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const r = ui.report;
+  const store = ctx.store;
+  const win = reportWindow(store);
+  const days = dayRange(win.from, win.to);
+  const data = reportData(store, days);
   const net = data.totals.variance;
   const tile = (value, label, tone = '') => h('div', { class: `tile ${tone}` },
     h('span', { class: 'tile-value mono' }, value), h('span', { class: 'tile-label' }, label));
+  const span = win.from === win.to ? shortDay(win.from) : `${shortDay(win.from)} to ${shortDay(win.to)}`;
 
   return screen(
     navBar('Reports', null, h('button', { class: 'linkish', onclick: () => go('count') }, 'Done')),
-    h('p', { class: 'muted small center' }, `Last ${data.days} days · ${from} to ${to}`),
+    h('div', { class: 'report-range' },
+      h('button', { class: 'btn small range-trigger', 'aria-expanded': String(r.open), onclick: () => { r.open = !r.open; if (r.open && r.preset !== 'custom') r.month = win.from.slice(0, 7) + '-01'; render(); } },
+        `${win.label}`, h('span', { class: 'range-caret', 'aria-hidden': 'true' }, r.open ? ' ▴' : ' ▾'))),
+    h('p', { class: 'muted small center' }, `${data.days} day${data.days === 1 ? '' : 's'} · ${span}`),
+    r.open ? reportPanel(win) : null,
     h('div', { class: 'tiles' },
       tile(data.totals.sold, 'Bottles sold'),
       tile(`${net > 0 ? '+' : ''}${net}`, 'Net variance', net > 0 ? 'over' : net < 0 ? 'under' : ''),
@@ -1509,8 +1621,8 @@ function reportsScreen() {
         varianceBars(biggestVariances(data.beers))),
       h('section', { class: 'card report-card wide' },
         h('h2', {}, 'Bottles sold per day'),
-        h('p', { class: 'muted small' }, 'A flat line means no sales were counted that day.'),
-        dailyBars(data.dayRows))),
+        h('p', { class: 'muted small' }, data.days > 10 ? 'Grouped so the window fits. A flat line means no sales were counted.' : 'A flat line means no sales were counted that day.'),
+        dailyBars(bucketDayRows(data.dayRows)))),
   );
 }
 

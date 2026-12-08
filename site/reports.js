@@ -1,6 +1,6 @@
 // Reports: works out last-7-day figures from this phone's counts and draws the charts.
 // Everything is calculated on the phone, so no data leaves it and nothing new is stored.
-import { tallyTotal, addDays, localDay, dayFromString } from './model.js';
+import { tallyTotal, addDays, localDay, dayFromString, parseCountKey } from './model.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 // Chart colours follow the theme: deep to pale teal in light mode, muted teals in dark mode.
@@ -12,13 +12,35 @@ const CHART = {
 };
 const chartColors = () => CHART[isDark() ? 'dark' : 'light'];
 
+/** Every day from `from` to `to`, inclusive, as yyyy-MM-dd strings. */
+export function dayRange(from, to) {
+  const list = [];
+  for (let d = from; d <= to && list.length < 4000; d = addDays(d, 1)) list.push(d);
+  return list;
+}
+
+/** The earliest day this phone has any count for, or null if there are none. */
+export function firstCountDay(store) {
+  let first = null;
+  for (const key of store.counts.keys()) {
+    const p = parseCountKey(key);
+    if (p && (!first || p.date < first)) first = p.date;
+  }
+  return first;
+}
+
+/** Last `days` days ending on `endDay`. */
+export function weekData(store, endDay = localDay(), days = 7) {
+  return reportData(store, Array.from({ length: days }, (_, i) => addDays(endDay, i - days + 1)));
+}
+
 /**
- * Last `days` days ending on `endDay`.
+ * Figures for the days in `dayList` (in order).
  * A day's usage only counts when both AM and PM counts exist, so a half-finished day
  * doesn't show everything as used.
  */
-export function weekData(store, endDay = localDay(), days = 7) {
-  const dayList = Array.from({ length: days }, (_, i) => addDays(endDay, i - days + 1));
+export function reportData(store, dayList) {
+  const days = dayList.length;
   const beers = store.brandList;
   const today = localDay();
   const perBeer = new Map(beers.map((b) => [b.id, { id: b.id, name: b.name, sold: 0, used: 0, variance: 0 }]));
@@ -75,6 +97,23 @@ export function weekData(store, endDay = localDay(), days = 7) {
   };
 }
 
+/** Groups day rows so a long window still fits the chart. Each group's label is its first day. */
+export function bucketDayRows(dayRows, maxBars = 10) {
+  const size = Math.max(1, Math.ceil(dayRows.length / maxBars));
+  if (size === 1) return dayRows;
+  const out = [];
+  for (let i = 0; i < dayRows.length; i += size) {
+    const chunk = dayRows.slice(i, i + size);
+    out.push({
+      day: chunk[0].day,
+      sold: chunk.reduce((n, d) => n + d.sold, 0),
+      complete: chunk.every((d) => d.complete),
+      label: dayFromString(chunk[0].day).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+    });
+  }
+  return out;
+}
+
 /** Top beers by bottles sold, with everything else grouped as "Other". */
 export function bestSellers(beers, top = 5) {
   const sorted = beers.filter((b) => b.sold > 0).sort((a, b) => b.sold - a.sold);
@@ -114,7 +153,7 @@ function htmlEl(tag, props = {}, ...children) {
 /** Donut chart with a legend underneath. */
 export function pieChart(slices) {
   const total = slices.reduce((n, s) => n + s.value, 0);
-  if (!total) return htmlEl('p', { class: 'muted small', text: 'No sales entered in the last 7 days yet.' });
+  if (!total) return htmlEl('p', { class: 'muted small', text: 'No sales entered in this window yet.' });
 
   const size = 200;
   const r = 84;
@@ -186,7 +225,7 @@ export function dailyBars(dayRows) {
     const x = pad + i * slot + slot * 0.18;
     const bw = slot * 0.64;
     const y = h - barH;
-    const label = dayFromString(d.day).toLocaleDateString('en-US', { weekday: 'short' });
+    const label = d.label ?? dayFromString(d.day).toLocaleDateString('en-US', { weekday: 'short' });
     if (d.sold > 0) {
       svg.append(el('rect', { x, y, width: bw, height: Math.max(barH, 1), rx: 4, fill: d.complete ? chartColors().done : chartColors().partial }));
     } else {
