@@ -2074,6 +2074,7 @@ function businessScreen() {
     h('section', { class: 'card form-card' },
       h('h2', {}, 'Sync'),
       h('p', {}, `Status: ${statusText()}`),
+      engine.error ? h('p', { class: 'muted small', style: 'word-break: break-word' }, `Error: ${engine.error}`) : null,
       h('p', { class: 'muted small' }, `Last synced: ${last}`),
       h('button', { class: 'btn', onclick: () => engine.syncNow() }, 'Sync Now'),
     ),
