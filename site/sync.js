@@ -239,10 +239,10 @@ export class SyncEngine {
             return;
           }
           if (err instanceof SyncError && err.kind === 'noAccess') {
-            // Removed from the team: this device's copy goes too.
+            // Removed from the team, or the business was deleted: this device's copy goes too.
             const name = this.state.businessName;
             await this.forgetBusiness();
-            this.notice = `You no longer have access to ${name || 'that business'}. Ask the owner for a new invite link if that's a mistake.`;
+            this.notice = `${name || 'That business'} isn't available to this account any more. Someone may have removed you or deleted it. Sign out and back in to see your businesses, or ask the owner for a new invite link.`;
             this.emit();
             return;
           }
