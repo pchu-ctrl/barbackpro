@@ -107,6 +107,9 @@ export class LocalStore {
       businessName: null,
       nameEditedAt: null,
       namePending: false,
+      parDefaults: { beer: null, wine: null, liquor: null },  // default par per section, shared with the team
+      parDefaultsEditedAt: null,
+      parDefaultsPending: false,
       userName: '',
       myNamePending: false,  // the person's name still has to reach the server
     };
@@ -384,7 +387,8 @@ export class LocalStore {
     for (const r of pull.areas ?? []) {
       const incoming = areaFromRemote(r);
       const local = this.areas.get(incoming.id);
-      if (!local || !this.outbox.areas.has(incoming.id) || isNewer(incoming, local)) {
+      // Keep this phone's copy when it is newer, even if the server's copy arrives late or stale.
+      if (!local || !isNewer(local, incoming)) {
         this.areas.set(incoming.id, incoming);
         if (local) this.outbox.areas.delete(incoming.id);
       }
@@ -393,7 +397,8 @@ export class LocalStore {
     for (const r of pull.beers ?? []) {
       const incoming = brandFromRemote(r);
       const local = this.brands.get(incoming.id);
-      if (!local || !this.outbox.beers.has(incoming.id) || isNewer(incoming, local)) {
+      // Keep this phone's copy when it is newer, even if the server's copy arrives late or stale.
+      if (!local || !isNewer(local, incoming)) {
         this.brands.set(incoming.id, incoming);
         touchedBeers.add(incoming.id);
         if (local) this.outbox.beers.delete(incoming.id);
@@ -406,7 +411,7 @@ export class LocalStore {
         const key = countKey(row.date, row.session, row.tab, beerId);
         const incoming = entryFromRemote(cell);
         const local = this.counts.get(key);
-        if (!local || !this.outbox.counts.has(key) || isNewer(incoming, local)) {
+        if (!local || !isNewer(local, incoming)) {
           this.counts.set(key, incoming);
           touchedCounts.add(key);
           if (local) this.outbox.counts.delete(key);
@@ -442,10 +447,41 @@ export class LocalStore {
 
   /** Sets the name from the server unless this phone has a newer change waiting. */
   applyRemoteBusiness(info) {
-    if (!info || this.state.namePending) return;
-    const name = cleanText(info.name ?? '', MAX_BUSINESS_NAME);
-    this.state.businessName = name || null;
-    this.state.nameEditedAt = parseTs(info.name_edited_at);
+    if (!info) return;
+    if (!this.state.namePending) {
+      const name = cleanText(info.name ?? '', MAX_BUSINESS_NAME);
+      this.state.businessName = name || null;
+      this.state.nameEditedAt = parseTs(info.name_edited_at);
+    }
+    // Only when the server actually sends defaults; a server without the field must not wipe them.
+    if (!this.state.parDefaultsPending && info.par_defaults !== undefined) {
+      this.state.parDefaults = normalizeParDefaults(info.par_defaults);
+      this.state.parDefaultsEditedAt = parseTs(info.par_defaults_edited_at);
+    }
   }
+
+  /** The section's default par, or null when none is set. */
+  parDefault(section) {
+    return this.state.parDefaults?.[normalizeSection(section)] ?? null;
+  }
+
+  /** Re-orders one section: `ids` is its full list of product ids in the new order. */
+  reorderBeers(section, ids) {
+    const sec = normalizeSection(section);
+    ids.forEach((id, index) => {
+      const b = this.brands.get(id);
+      if (b && normalizeSection(b.section) === sec && b.sortOrder !== index) this.updateBeer(id, { sortOrder: index });
+    });
+  }
+}
+
+/** Keeps only the sections we know, as whole numbers (or null). */
+export function normalizeParDefaults(raw) {
+  const out = { beer: null, wine: null, liquor: null };
+  for (const s of Object.keys(out)) {
+    const n = Number(raw?.[s]);
+    if (raw?.[s] != null && Number.isFinite(n) && n >= 0) out[s] = Math.round(n);
+  }
+  return out;
 }
 

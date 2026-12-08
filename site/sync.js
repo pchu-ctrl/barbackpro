@@ -5,8 +5,8 @@
 //   becomes visible, and when the connection comes back.
 import { api, SyncError } from './api.js';
 import { currentUser } from './auth.js';
-import { toRemoteCount, toRemoteBeer, toRemoteArea } from './store.js';
-import { cleanText, parseTs } from './model.js';
+import { toRemoteCount, toRemoteBeer, toRemoteArea, normalizeParDefaults } from './store.js';
+import { cleanText, parseTs, normalizeSection } from './model.js';
 import { MAX_BUSINESS_NAME } from './config.js';
 
 export const STATUS = {
@@ -201,6 +201,20 @@ export class SyncEngine {
     return true;
   }
 
+  /** Sets a section's default par (null clears it). Shared with the team on the next sync. */
+  setParDefault(section, value) {
+    const sec = normalizeSection(section);
+    const n = value == null || value === '' ? null : Math.max(0, Math.round(Number(value)));
+    if (n !== null && !Number.isFinite(n)) return;
+    const s = this.state;
+    s.parDefaults = { ...normalizeParDefaults(s.parDefaults), [sec]: n };
+    s.parDefaultsEditedAt = Date.now();
+    s.parDefaultsPending = true;
+    this.store.saveMeta();
+    this.store.emit();
+    this.schedulePush();
+  }
+
   // MARK: Syncing
 
   schedulePush() {
@@ -294,6 +308,19 @@ export class SyncEngine {
       const sent = s.nameEditedAt;
       await api.setBusinessName(bid, s.businessName, sent);
       if (s.nameEditedAt === sent) s.namePending = false;   // not renamed again meanwhile
+      store.saveMeta();
+    }
+
+    // Defaults are optional: if the server can't take them yet, keep them pending and carry on with products and counts.
+    if (s.parDefaultsPending && s.role === 'owner') {
+      const sent = s.parDefaultsEditedAt;
+      const defaults = { ...s.parDefaults };
+      try {
+        await api.setParDefaults(bid, defaults, sent);
+        if (s.parDefaultsEditedAt === sent) s.parDefaultsPending = false;   // not changed again meanwhile
+      } catch (err) {
+        console.warn('Default par not saved yet:', err.message);
+      }
       store.saveMeta();
     }
 

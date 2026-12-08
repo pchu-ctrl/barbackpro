@@ -61,6 +61,8 @@ export const api = {
   deleteBusiness: (business) => call('team_delete_business', { business }),
   setBusinessName: (business, name, editedAt) =>
     call('team_set_business_name', { business, name, edited_at: iso(editedAt) }),
+  setParDefaults: (business, defaults, editedAt) =>
+    call('team_set_par_defaults', { business, defaults, edited_at: iso(editedAt) }),
   pushCounts: (business, items) => call('team_push_counts', { business, items }),
   pushBeers: (business, items) => call('team_push_beers', { business, items }),
   pushAreas: (business, items) => call('team_push_areas', { business, items }),

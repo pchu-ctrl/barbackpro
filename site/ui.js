@@ -30,6 +30,7 @@ const ui = {
   businesses: [],         // every business the signed-in person belongs to
   team: null,             // { members, invite, loading, error } for the owner's Team card
   collapsed: new Set(),   // sections folded up on the count screen
+  productSort: 'manual',  // Products page order: manual (drag), A–Z or par
   drawer: false,          // sidebar open
   addSection: 'beer',     // section new beers are added to
   report: { preset: 'last7', from: null, to: null, pending: null, open: false, month: null, lastClick: null, section: null, dailyDays: 21 },
@@ -1380,17 +1381,28 @@ function beersScreen() {
     render();
   };
 
+  const sort = ui.productSort ?? 'manual';
   const groups = SECTION_ORDER.map((sec) => {
     const items = list.filter((b) => (b.section ?? 'beer') === sec);
     if (!items.length) return null;
+    const def = store.parDefault(sec);
+    // One default par per section, shared with the team. Products at that par are highlighted.
+    const defInput = h('input', {
+      type: 'number', min: '0', inputmode: 'numeric', class: 'par-input', placeholder: '–',
+      value: def ?? '', 'aria-label': `Default par for ${SECTIONS[sec].title}`,
+      onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); },
+      onchange: (e) => ctx.engine.setParDefault(sec, String(e.target.value).trim()),
+    });
     return h('section', { class: 'card list-card' },
       h('div', { class: 'list-head' }, SECTIONS[sec].title, h('span', { class: 'muted' }, ` · ${items.length}`)),
-      ...items.map((b, i) => beerEditRow(b, i, items.length)));
+      h('label', { class: `par-default${def != null ? ' set' : ''}` }, defInput, h('span', {}, 'Default par')),
+      columnHead(sec, sort),
+      ...sortedProducts(items, sort, sec).map((b) => beerEditRow(b, sec, sort === 'manual')));
   }).filter(Boolean);
 
   return screen(
     navBar('Edit Products', null, h('button', { class: 'linkish', onclick: () => go('count') }, 'Done')),
-    h('p', { class: 'muted' }, 'Beer, wine and liquor each have their own list. Use the arrows to set the order within a list. Deleting an item removes it from future reports.'),
+    h('p', { class: 'muted' }, 'Beer, wine and liquor each have their own list. Drag the :: handle to set the order within a list. Deleting an item removes it from future reports.'),
     list.length
       ? h('div', { class: 'sections' }, ...groups)
       : h('div', { class: 'card pad' }, h('p', { class: 'muted' }, 'No beers, wine or liquor yet.')),
@@ -1410,7 +1422,83 @@ function beersScreen() {
   );
 }
 
-function beerEditRow(beer, index, count) {
+/** Column titles above each product list. Tap one to sort by it; tap it again to go back to manual order. */
+function columnHead(sec, sort) {
+  const pick = (id) => () => { ui.productSort = ui.productSort === id ? 'manual' : id; render(); };
+  return h('div', { class: 'col-head', 'data-sec': sec },
+    h('span', { class: 'col-handle' }),
+    h('button', { class: `col-sort${sort === 'az' ? ' on' : ''}`, onclick: pick('az'), 'aria-label': 'Sort by product name' },
+      `Product ${sort === 'az' ? '↑' : '⇅'}`),
+    h('button', { class: `col-sort col-par${sort === 'par' ? ' on' : ''}`, onclick: pick('par'), 'aria-label': 'Sort by par' },
+      `Par ${sort === 'par' ? '↓' : '⇅'}`),
+    h('span', { class: 'col-tools' }));
+}
+
+/** Products in the order the list shows them: manual order, A–Z, or by par (highest first). */
+function sortedProducts(items, sort, sec) {
+  const { store } = ctx;
+  if (sort === 'az') return [...items].sort((a, b) => a.name.localeCompare(b.name));
+  if (sort === 'par') {
+    const eff = (b) => b.par ?? store.parDefault(sec);
+    return [...items].sort((a, b) => {
+      const x = eff(a);
+      const y = eff(b);
+      if (x == null && y == null) return a.name.localeCompare(b.name);
+      if (x == null) return 1;
+      if (y == null) return -1;
+      return y - x || a.name.localeCompare(b.name);
+    });
+  }
+  return items;
+}
+
+// Drag to reorder (pointer based, so it works with a finger too). Only in manual order.
+let drag = null;
+
+function startDrag(e, beer, sec) {
+  e.preventDefault();
+  const row = e.currentTarget.closest('.edit-row');
+  drag = { id: beer.id, sec, row, over: null, after: false };
+  row.classList.add('dragging');
+  window.addEventListener('pointermove', moveDrag);
+  window.addEventListener('pointerup', endDrag, { once: true });
+  window.addEventListener('pointercancel', cancelDrag, { once: true });
+}
+
+function moveDrag(e) {
+  if (!drag) return;
+  document.querySelectorAll('.drop-before, .drop-after').forEach((n) => n.classList.remove('drop-before', 'drop-after'));
+  const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('.edit-row[data-beer]');
+  if (!el || el.dataset.sec !== drag.sec || el.dataset.beer === drag.id) { drag.over = null; return; }
+  const r = el.getBoundingClientRect();
+  drag.after = e.clientY > r.top + r.height / 2;
+  drag.over = el.dataset.beer;
+  el.classList.add(drag.after ? 'drop-after' : 'drop-before');
+}
+
+function endDrag() {
+  window.removeEventListener('pointermove', moveDrag);
+  window.removeEventListener('pointercancel', cancelDrag);
+  const d = drag;
+  drag = null;
+  if (!d) return;
+  d.row.classList.remove('dragging');
+  if (d.over) {
+    const ids = ctx.store.brandList.filter((b) => (b.section ?? 'beer') === d.sec).map((b) => b.id);
+    ids.splice(ids.indexOf(d.id), 1);
+    ids.splice(ids.indexOf(d.over) + (d.after ? 1 : 0), 0, d.id);
+    ctx.store.reorderBeers(d.sec, ids);
+  }
+  render();
+}
+
+function cancelDrag() {
+  window.removeEventListener('pointermove', moveDrag);
+  drag = null;
+  render();
+}
+
+function beerEditRow(beer, sec, manual) {
   const { store } = ctx;
   const editing = ui.editingBeer === beer.id;
   const commit = (value) => {
@@ -1434,21 +1522,29 @@ function beerEditRow(beer, index, count) {
     }, beer.name);
   if (editing) ui.focus = 'input[aria-label="Beer name"]';
 
+  // A product with no par of its own uses the section default. Matching the default is highlighted;
+  // typing the default back in clears the product's own par, so it keeps following the default.
+  const def = store.parDefault(sec);
+  const eff = beer.par ?? def;
+  const adheres = def != null && eff === def;
   const parInput = h('input', {
     type: 'number', min: '0', inputmode: 'numeric', class: 'par-input', placeholder: '–',
-    value: beer.par ?? '', 'aria-label': `Par for ${beer.name}`,
+    value: eff ?? '', 'aria-label': `Par for ${beer.name}`,
+    onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); },
     onchange: (e) => {
       const v = String(e.target.value).trim();
-      store.updateBeer(beer.id, { par: v === '' ? null : Math.max(0, Math.round(Number(v))) });
+      const n = v === '' ? null : Math.max(0, Math.round(Number(v)));
+      store.updateBeer(beer.id, { par: n === null || (def != null && n === def) ? null : n });
     },
   });
 
-  return h('div', { class: 'edit-row' },
+  return h('div', { class: 'edit-row', 'data-beer': beer.id, 'data-sec': sec },
+    manual
+      ? h('button', { class: 'drag-handle', 'aria-label': `Drag ${beer.name}`, onpointerdown: (e) => startDrag(e, beer, sec) }, '::')
+      : null,
     nameEl,
-    h('label', { class: 'par-field' }, h('span', {}, 'Par'), parInput),
+    h('label', { class: `par-field${adheres ? ' at-default' : ''}` }, h('span', {}, 'Par'), parInput),
     h('div', { class: 'edit-tools' },
-      h('button', { class: 'sq', 'aria-label': 'Move up', disabled: index === 0, onclick: () => { store.moveBeer(beer.id, -1); } }, icon('up', 16)),
-      h('button', { class: 'sq', 'aria-label': 'Move down', disabled: index === count - 1, onclick: () => { store.moveBeer(beer.id, 1); } }, icon('down', 16)),
       h('button', {
         class: 'sq danger', 'aria-label': `Delete ${beer.name}`,
         onclick: async () => {
@@ -1609,7 +1705,10 @@ function reportsScreen() {
   const prev = reportData(store, dayRange(addDays(win.from, -days.length), addDays(win.from, -1)), picked).totals;
   const prevNet = prev.variance;
   // What's on hand now, for the order list (uses the products in the current tab).
-  const scope = store.brandList.filter((b) => !picked || (b.section ?? 'beer') === picked);
+  // Each product's par is its own, or the section default when it has none.
+  const scope = store.brandList
+    .filter((b) => !picked || (b.section ?? 'beer') === picked)
+    .map((b) => ({ ...b, par: b.par ?? store.parDefault(b.section ?? 'beer') }));
   const stock = onHand(store, scope);
   const tile = (value, label, tone = '') => h('div', { class: `tile ${tone}` },
     h('span', { class: 'tile-value mono' }, value), h('span', { class: 'tile-label' }, label));
