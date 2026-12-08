@@ -525,6 +525,9 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .edit-row:first-child { border-top: 0; }
 .edit-row > .linkish, .edit-row > input { flex: 1; min-width: 0; }
 .edit-tools { display: flex; gap: 2px; }
+/* Par: target bottles on hand, beside each product. */
+.par-field { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); flex: 0 0 auto; }
+.par-input { width: 64px; text-align: right; font: inherit; font-size: 14px; color: var(--text); padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); }
 .addrow { display: flex; flex-direction: column; gap: 8px; }
 .sq {
   appearance: none;
@@ -631,6 +634,15 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .var-bar { position: absolute; top: 0; bottom: 0; border-radius: 5px; }
 .var-bar.over { background: var(--danger); }
 .var-bar.under { background: var(--ok); }
+
+.usage-table .over { color: var(--danger); }
+.usage-table .under { color: var(--ok); }
+
+/* Usage and sales: one row per product, like the paper count sheet. */
+.usage-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.usage-table th, .usage-table td { padding: 8px 6px; border-top: 1px solid var(--line); text-align: left; }
+.usage-table th { font-weight: 500; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+.usage-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* Daily sales: vertical columns, one per day, across the full card width. */
 svg.day-bars { display: block; width: 100%; height: auto; margin-top: 4px; }

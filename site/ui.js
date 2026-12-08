@@ -9,7 +9,7 @@ import { readBeerNames, planImport } from './importer.js';
 import { STATUS, MembershipError } from './sync.js';
 import { SyncError, api, inviteInfo } from './api.js';
 import { currentUser, sendSignInLink, verifyEmailCode, finishSignInFromUrl, signOut, ownerFunction, googleSignInUrl } from './auth.js';
-import { reportData, dayRange, firstCountDay, bestSellers, biggestVariances, pieChart, varianceBars, dailyBars } from './reports.js';
+import { reportData, dayRange, firstCountDay, bestSellers, biggestVariances, pieChart, varianceBars, dailyBars, onHand } from './reports.js';
 
 const ctx = { store: null, engine: null };
 const ui = {
@@ -1434,8 +1434,18 @@ function beerEditRow(beer, index, count) {
     }, beer.name);
   if (editing) ui.focus = 'input[aria-label="Beer name"]';
 
+  const parInput = h('input', {
+    type: 'number', min: '0', inputmode: 'numeric', class: 'par-input', placeholder: '–',
+    value: beer.par ?? '', 'aria-label': `Par for ${beer.name}`,
+    onchange: (e) => {
+      const v = String(e.target.value).trim();
+      store.updateBeer(beer.id, { par: v === '' ? null : Math.max(0, Math.round(Number(v))) });
+    },
+  });
+
   return h('div', { class: 'edit-row' },
     nameEl,
+    h('label', { class: 'par-field' }, h('span', {}, 'Par'), parInput),
     h('div', { class: 'edit-tools' },
       h('button', { class: 'sq', 'aria-label': 'Move up', disabled: index === 0, onclick: () => { store.moveBeer(beer.id, -1); } }, icon('up', 16)),
       h('button', { class: 'sq', 'aria-label': 'Move down', disabled: index === count - 1, onclick: () => { store.moveBeer(beer.id, 1); } }, icon('down', 16)),
@@ -1595,6 +1605,12 @@ function reportsScreen() {
   const dailyN = r.dailyDays;
   const dailyRows = reportData(store, dayRange(addDays(localDay(), 1 - dailyN), localDay()), picked).dayRows;
   const net = data.totals.variance;
+  // Same number of days, just before this window: is the week running hot or cold?
+  const prev = reportData(store, dayRange(addDays(win.from, -days.length), addDays(win.from, -1)), picked).totals;
+  const prevNet = prev.variance;
+  // What's on hand now, for the order list (uses the products in the current tab).
+  const scope = store.brandList.filter((b) => !picked || (b.section ?? 'beer') === picked);
+  const stock = onHand(store, scope);
   const tile = (value, label, tone = '') => h('div', { class: `tile ${tone}` },
     h('span', { class: 'tile-value mono' }, value), h('span', { class: 'tile-label' }, label));
   const span = win.from === win.to ? shortDay(win.from) : `${shortDay(win.from)} to ${shortDay(win.to)}`;
@@ -1614,6 +1630,9 @@ function reportsScreen() {
       tile(data.totals.sold, 'Bottles sold'),
       tile(`${net > 0 ? '+' : ''}${net}`, 'Net variance', net > 0 ? 'over' : net < 0 ? 'under' : ''),
       tile(`${data.completeDays}/${data.days}`, 'Days complete')),
+    h('p', { class: 'muted small center' },
+      `Previous ${days.length} day${days.length === 1 ? '' : 's'}: ${prev.sold} bottles sold, net variance ${prevNet > 0 ? '+' : ''}${prevNet}`),
+    orderCard(stock),
     data.missing.length
       ? h('section', { class: 'card report-card warn-card' },
         h('h2', {}, 'Missing counts'),
@@ -1631,8 +1650,51 @@ function reportsScreen() {
         h('h2', {}, 'Daily sales'),
         segmented([{ id: 7, label: '7 days' }, { id: 21, label: '21 days' }, { id: 30, label: '30 days' }], dailyN,
           (id) => { r.dailyDays = id; render(); }),
-        dailyBars(dailyRows))),
+        dailyBars(dailyRows)),
+      usageTable(biggestVariances(data.beers, 999))),
   );
+}
+
+/** What to order: products whose on-hand count is below their par. Par is set on the Products page. */
+function orderCard(stock) {
+  const anyPar = stock.rows.some((r) => r.b.par != null);
+  if (!anyPar) {
+    return h('section', { class: 'card report-card' },
+      h('h2', {}, 'To order'),
+      h('p', { class: 'muted small' }, 'Set par levels on the Products page to see what to order.'));
+  }
+  const asOf = stock.asOf ? `${shortDay(stock.asOf)} ${stock.session.toUpperCase()}` : null;
+  const list = stock.rows
+    .filter((r) => r.b.par != null && r.onHand < r.b.par)
+    .map((r) => ({ name: r.b.name, onHand: r.onHand, par: r.b.par, order: r.b.par - r.onHand }))
+    .sort((a, b) => b.order - a.order);
+  return h('section', { class: 'card report-card' },
+    h('h2', {}, asOf ? `To order · on hand ${asOf}` : 'To order'),
+    list.length
+      ? h('table', { class: 'usage-table' },
+        h('thead', {}, h('tr', {}, h('th', {}, 'Product'), h('th', { class: 'num' }, 'On hand'), h('th', { class: 'num' }, 'Par'), h('th', { class: 'num' }, 'Order'))),
+        h('tbody', {}, ...list.map((r) => h('tr', {},
+          h('td', {}, r.name),
+          h('td', { class: 'mono num' }, String(r.onHand)),
+          h('td', { class: 'mono num' }, String(r.par)),
+          h('td', { class: 'mono num under' }, String(r.order))))))
+      : h('p', { class: 'muted small' }, 'Everything is at or above par.'));
+}
+
+/** Usage, sales and variance per product, the same columns as the paper count sheet. */
+function usageTable(list) {
+  const cell = (v, cls = '') => h('td', { class: `mono num ${cls}` }, String(v));
+  return h('section', { class: 'card report-card wide' },
+    h('h2', {}, 'Usage and sales'),
+    list.length
+      ? h('table', { class: 'usage-table' },
+        h('thead', {}, h('tr', {}, h('th', {}, 'Product'), h('th', { class: 'num' }, 'Used'), h('th', { class: 'num' }, 'Sold'), h('th', { class: 'num' }, 'Variance'))),
+        h('tbody', {}, ...list.map((b) => h('tr', {},
+          h('td', {}, b.name),
+          cell(b.used),
+          cell(b.sold),
+          cell(`${b.variance > 0 ? '+' : ''}${b.variance}`, b.variance > 0 ? 'over' : b.variance < 0 ? 'under' : '')))))
+      : h('p', { class: 'muted small' }, 'No counts in this window yet.'));
 }
 
 // MARK: - Plan

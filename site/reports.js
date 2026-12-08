@@ -247,3 +247,21 @@ export function dailyBars(dayRows) {
   });
   return svg;
 }
+
+/**
+ * What is on hand for each product, from the most recent count (PM if there is one, otherwise AM).
+ * Keg Room and Bar are added together. Looks back up to `lookBack` days.
+ */
+export function onHand(store, beers, today = localDay(), lookBack = 60) {
+  const areaIds = store.allAreaIds();
+  const countAt = (day, session, b) => areaIds.reduce((n, id) => n + tallyTotal(store.tally(day, session, id, b.id), b.section), 0);
+  for (const session of ['pm', 'am']) {
+    for (let i = 0; i < lookBack; i++) {
+      const day = addDays(today, -i);
+      if (beers.some((b) => countAt(day, session, b) > 0)) {
+        return { asOf: day, session, rows: beers.map((b) => ({ b, onHand: countAt(day, session, b) })) };
+      }
+    }
+  }
+  return { asOf: null, session: null, rows: [] };
+}

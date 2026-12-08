@@ -22,6 +22,7 @@ export function brandFromRemote(r) {
     editedAt: parseTs(r.edited_at) ?? 0,
     deviceId: r.device_id ?? '',
     section: normalizeSection(r.section),
+    par: r.par == null ? null : Number(r.par),
   };
 }
 
@@ -67,6 +68,7 @@ export function toRemoteBeer(b) {
     edited_at: iso(b.editedAt),
     device_id: b.deviceId,
     section: normalizeSection(b.section),
+    par: b.par ?? null,
   };
 }
 
