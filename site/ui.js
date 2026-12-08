@@ -32,7 +32,7 @@ const ui = {
   collapsed: new Set(),   // sections folded up on the count screen
   drawer: false,          // sidebar open
   addSection: 'beer',     // section new beers are added to
-  report: { preset: 'last7', from: null, to: null, pending: null, open: false, month: null, lastClick: null },
+  report: { preset: 'last7', from: null, to: null, pending: null, open: false, month: null, lastClick: null, section: null },
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -175,14 +175,15 @@ function setupScreen() {
   );
 }
 
-/** Owners see how long the trial has left, and a way to choose a plan. Not shown to the team. */
-function trialBanner() {
+/** Owners see how long the trial has left, at the bottom of the side panel. Not shown to the team. */
+function trialNote() {
   const sub = ctx.engine?.subscription;
-  if (!ctx.engine?.isMember || !ctx.engine.isOwner || !['count', 'reports', 'beers', 'areas'].includes(ui.view)) return null;
+  if (!ctx.engine?.isMember || !ctx.engine.isOwner) return null;
   if (!sub || sub.status !== 'trialing' || !sub.trial_ends_at) return null;
   const days = Math.max(0, Math.ceil((new Date(sub.trial_ends_at) - new Date()) / 86400000));
-  return h('button', { class: 'banner trial-banner', onclick: () => go('business') },
-    `Free trial: ${days} day${days === 1 ? '' : 's'} left. Choose a plan`);
+  return h('button', { class: 'trial-note', onclick: () => go('business') },
+    h('span', {}, `Free trial: ${days} day${days === 1 ? '' : 's'} left`),
+    h('small', {}, 'Choose a plan'));
 }
 
 const INVITE_KEY = 'bbp-pending-invite';
@@ -360,8 +361,6 @@ function render() {
   if (member && !validArea()) ensureArea();
 
   const page = screens()[ui.view]();
-  const trial = trialBanner();
-  if (trial) page.prepend(trial);
   // Ease in only when the screen changes, not on every redraw while counting.
   const screenKey = ui.view;
   if (screenKey !== lastScreenKey) page.classList.add('enter');
@@ -436,7 +435,8 @@ function desktopShell(page) {
       section('Manage'),
       item('Products', ui.view === 'beers', () => go('beers')),
       item('Areas', ui.view === 'areas', () => go('areas')),
-      item('Business & Team', ui.view === 'business', () => go('business'))),
+      item('Business & Team', ui.view === 'business', () => go('business')),
+      trialNote()),
     h('div', { class: 'shell-main' }, page));
 }
 
@@ -1010,7 +1010,7 @@ function sidebar() {
           action: 'Clear Counts', danger: true,
         });
         if (ok) store.clearArea(ui.day, ui.session, ui.area);
-      })));
+      }), trialNote()));
 }
 
 /** Selects an area or one of the two business-wide tabs. Deliveries are AM, Sales are PM. */
@@ -1587,7 +1587,10 @@ function reportsScreen() {
   const store = ctx.store;
   const win = reportWindow(store);
   const days = dayRange(win.from, win.to);
-  const data = reportData(store, days);
+  // Beer, wine and liquor tabs only appear when the business has more than one kind of product.
+  const sections = SECTION_ORDER.filter((s) => store.brandList.some((b) => (b.section ?? 'beer') === s));
+  const picked = sections.length > 1 && sections.includes(r.section) ? r.section : null;
+  const data = reportData(store, days, picked);
   const net = data.totals.variance;
   const tile = (value, label, tone = '') => h('div', { class: `tile ${tone}` },
     h('span', { class: 'tile-value mono' }, value), h('span', { class: 'tile-label' }, label));
@@ -1599,6 +1602,10 @@ function reportsScreen() {
       h('button', { class: 'btn small range-trigger', 'aria-expanded': String(r.open), onclick: () => { r.open = !r.open; if (r.open && r.preset !== 'custom') r.month = win.from.slice(0, 7) + '-01'; render(); } },
         `${win.label}`, h('span', { class: 'range-caret', 'aria-hidden': 'true' }, r.open ? ' ▴' : ' ▾')),
       r.open ? reportPanel(win) : null),
+    sections.length > 1
+      ? segmented([{ id: 'all', label: 'All' }, ...sections.map((s) => ({ id: s, label: SECTIONS[s].title }))], picked ?? 'all',
+        (id) => { r.section = id === 'all' ? null : id; render(); })
+      : null,
     h('p', { class: 'muted small center' }, `${data.days} day${data.days === 1 ? '' : 's'} · ${span}`),
     h('div', { class: 'tiles' },
       tile(data.totals.sold, 'Bottles sold'),
@@ -1612,17 +1619,14 @@ function reportsScreen() {
       : null,
     h('div', { class: 'report-grid' },
       h('section', { class: 'card report-card' },
-        h('h2', {}, 'Best sellers'),
-        h('p', { class: 'muted small' }, 'Share of bottles sold'),
+        h('h2', {}, 'Units sold'),
         pieChart(bestSellers(data.beers))),
       h('section', { class: 'card report-card' },
-        h('h2', {}, 'Variance by beer'),
-        h('p', { class: 'muted small' }, 'Usage minus sales. Red means more was used than sold, teal means less.'),
+        h('h2', {}, 'Variance'),
         varianceBars(biggestVariances(data.beers))),
-      h('section', { class: 'card report-card wide' },
-        h('h2', {}, 'Bottles sold per day'),
-        h('p', { class: 'muted small' }, data.days > 10 ? 'Grouped so the window fits. A flat line means no sales were counted.' : 'A flat line means no sales were counted that day.'),
-        dailyBars(bucketDayRows(data.dayRows)))),
+      h('section', { class: 'card report-card' },
+        h('h2', {}, 'Daily sales'),
+        dailyBars(bucketDayRows(data.dayRows, 21)))),
   );
 }
 

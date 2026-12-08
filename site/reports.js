@@ -39,11 +39,13 @@ export function weekData(store, endDay = localDay(), days = 7) {
  * A day's usage only counts when both AM and PM counts exist, so a half-finished day
  * doesn't show everything as used.
  */
-export function reportData(store, dayList) {
+/** `section` (beer, wine or liquor) limits the sales and variance to that section; null means all products. */
+export function reportData(store, dayList, section = null) {
   const days = dayList.length;
   const beers = store.brandList;
+  const inScope = (b) => !section || (b.section ?? 'beer') === section;
   const today = localDay();
-  const perBeer = new Map(beers.map((b) => [b.id, { id: b.id, name: b.name, sold: 0, used: 0, variance: 0 }]));
+  const perBeer = new Map(beers.filter(inScope).map((b) => [b.id, { id: b.id, name: b.name, sold: 0, used: 0, variance: 0 }]));
   const dayRows = [];
   const missing = [];
 
@@ -64,6 +66,7 @@ export function reportData(store, dayList) {
     }
     const complete = amCounted && pmCounted;
     for (const { b, amT, pmT, sales } of rows) {
+      if (!inScope(b)) continue;
       const p = perBeer.get(b.id);
       soldToday += sales;
       p.sold += sales;
@@ -212,29 +215,18 @@ export function varianceBars(beers) {
   }));
 }
 
-/** Bottles sold per day, one bar per day. Days with no counts are shown as outlines. */
+/** Bottles sold per day as horizontal bars, one row per day (the same layout as the variance list). */
 export function dailyBars(dayRows) {
-  const w = 300;
-  const h = 130;
-  const pad = 22;
   const max = Math.max(1, ...dayRows.map((d) => d.sold));
-  const slot = (w - pad * 2) / dayRows.length;
-  const svg = el('svg', { viewBox: `0 0 ${w} ${h + 22}`, class: 'chart bars', role: 'img', 'aria-label': 'Bottles sold each day' });
-  dayRows.forEach((d, i) => {
-    const barH = (d.sold / max) * (h - 16);
-    const x = pad + i * slot + slot * 0.18;
-    const bw = slot * 0.64;
-    const y = h - barH;
-    const label = d.label ?? dayFromString(d.day).toLocaleDateString('en-US', { weekday: 'short' });
-    if (d.sold > 0) {
-      svg.append(el('rect', { x, y, width: bw, height: Math.max(barH, 1), rx: 4, fill: d.complete ? chartColors().done : chartColors().partial }));
-    } else {
-      svg.append(el('rect', { x, y: h - 2, width: bw, height: 2, rx: 1, fill: 'var(--faint)' }));
-    }
-    svg.append(el('text', { x: x + bw / 2, y: h + 16, 'text-anchor': 'middle', class: 'chart-small' }, document.createTextNode(label)));
-    if (d.sold > 0) {
-      svg.append(el('text', { x: x + bw / 2, y: y - 4, 'text-anchor': 'middle', class: 'chart-small' }, document.createTextNode(String(d.sold))));
-    }
-  });
-  return svg;
+  return htmlEl('div', { class: 'day-chart', role: 'img', 'aria-label': 'Bottles sold each day' }, ...dayRows.map((d) => {
+    const label = d.label ?? dayFromString(d.day).toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' });
+    const pct = (d.sold / max) * 100;
+    return htmlEl('div', { class: 'day-row' },
+      htmlEl('span', { class: 'day-name', text: label }),
+      htmlEl('div', { class: 'day-track' },
+        d.sold > 0
+          ? htmlEl('div', { class: `day-bar ${d.complete ? 'done' : 'partial'}`, style: `width:${pct}%` })
+          : null),
+      htmlEl('span', { class: 'mono day-value', text: d.sold > 0 ? String(d.sold) : '–' }));
+  }));
 }

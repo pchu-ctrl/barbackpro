@@ -632,6 +632,15 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .var-bar.over { background: var(--danger); }
 .var-bar.under { background: var(--ok); }
 
+/* Daily sales: one thin horizontal bar per day, packed to fit the card. */
+.day-chart { display: flex; flex-direction: column; gap: 5px; }
+.day-row { display: grid; grid-template-columns: 76px 1fr 30px; align-items: center; gap: 8px; font-size: 12px; line-height: 14px; }
+.day-name { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.day-track { height: 6px; background: var(--fill); border-radius: 3px; overflow: hidden; }
+.day-bar { height: 100%; border-radius: 3px; background: var(--accent); }
+.day-bar.partial { opacity: 0.45; }
+.day-value { text-align: right; font-weight: 500; }
+
 /* MARK: Sections (beer, wine, liquor) */
 
 .sections { display: flex; flex-direction: column; gap: 12px; }
@@ -827,7 +836,13 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .plan-picker .btn { width: 100%; }
 
 /* Trial banner for the owner, and the sign-in note on the owner screen. */
-.trial-banner { display: block; width: 100%; text-align: center; margin: 0 0 12px; }
+/* Free trial reminder: quiet, at the bottom of the side panel. */
+.trial-note {
+  margin-top: auto; padding: 12px 10px 4px; width: 100%; text-align: left;
+  background: none; border: 0; border-top: 1px solid var(--line); color: var(--text); font: inherit; font-size: 13px; cursor: pointer;
+  display: flex; flex-direction: column; gap: 2px;
+}
+.trial-note small { color: var(--muted); font-size: 12px; }
 .big-intro { font-size: 15px; font-weight: 500; line-height: 1.4; }
 
 /* MARK: Teal ink finish. Quieter type, hairline borders, mono labels, gentle motion.
