@@ -201,6 +201,18 @@ export class SyncEngine {
     return true;
   }
 
+  /** Sends a short record of a failure to the team's error log. Never throws, and never blocks sync. */
+  reportError(context, err) {
+    try {
+      const bid = this.state.businessId;
+      if (!bid) return;
+      const agent = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+      api.logError(bid, context, String(err?.message ?? err), agent).catch(() => {});
+    } catch {
+      // Logging is best effort.
+    }
+  }
+
   /** Sets a section's default par (null clears it). Shared with the team on the next sync. */
   setParDefault(section, value) {
     const sec = normalizeSection(section);
@@ -268,6 +280,7 @@ export class SyncEngine {
             this.setStatus(STATUS.LOCKED);
             return;
           }
+          this.reportError('sync', err);
           this.setStatus(STATUS.ERROR, err.message);
           return;
         }
@@ -320,6 +333,7 @@ export class SyncEngine {
         if (s.parDefaultsEditedAt === sent) s.parDefaultsPending = false;   // not changed again meanwhile
       } catch (err) {
         console.warn('Default par not saved yet:', err.message);
+        this.reportError('default_par', err);
       }
       store.saveMeta();
     }
