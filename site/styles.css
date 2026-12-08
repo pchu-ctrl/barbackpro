@@ -1060,12 +1060,19 @@ input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px 
 }
 
 /* Reports: date window picker */
-.report-range { display: flex; justify-content: center; margin: 0 0 6px; }
+.report-range { display: flex; justify-content: center; margin: 0 0 6px; position: relative; }
 .range-trigger { font-weight: 500; }
 .range-caret { color: var(--muted); }
+/* Floats over the page below the trigger so opening it doesn't push the content down. */
 .report-picker {
-  margin: 10px auto 16px;
-  max-width: 640px;
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  width: min(640px, calc(100vw - 32px));
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+  margin: 0;
   display: grid;
   grid-template-columns: 1fr;
   gap: 14px;
