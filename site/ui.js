@@ -9,7 +9,7 @@ import { readBeerNames, planImport } from './importer.js';
 import { STATUS, MembershipError } from './sync.js';
 import { SyncError, api, inviteInfo } from './api.js';
 import { currentUser, sendSignInLink, verifyEmailCode, finishSignInFromUrl, signOut, ownerFunction, googleSignInUrl } from './auth.js';
-import { reportData, dayRange, firstCountDay, bestSellers, biggestVariances, pieChart, varianceBars, dailyBars, bucketDayRows } from './reports.js';
+import { reportData, dayRange, firstCountDay, bestSellers, biggestVariances, pieChart, varianceBars, dailyBars } from './reports.js';
 
 const ctx = { store: null, engine: null };
 const ui = {
@@ -32,7 +32,7 @@ const ui = {
   collapsed: new Set(),   // sections folded up on the count screen
   drawer: false,          // sidebar open
   addSection: 'beer',     // section new beers are added to
-  report: { preset: 'last7', from: null, to: null, pending: null, open: false, month: null, lastClick: null, section: null },
+  report: { preset: 'last7', from: null, to: null, pending: null, open: false, month: null, lastClick: null, section: null, dailyDays: 21 },
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -1591,6 +1591,9 @@ function reportsScreen() {
   const sections = SECTION_ORDER.filter((s) => store.brandList.some((b) => (b.section ?? 'beer') === s));
   const picked = sections.length > 1 && sections.includes(r.section) ? r.section : null;
   const data = reportData(store, days, picked);
+  // The daily chart has its own window: the last N days up to today, empty days included.
+  const dailyN = r.dailyDays;
+  const dailyRows = reportData(store, dayRange(addDays(localDay(), 1 - dailyN), localDay()), picked).dayRows;
   const net = data.totals.variance;
   const tile = (value, label, tone = '') => h('div', { class: `tile ${tone}` },
     h('span', { class: 'tile-value mono' }, value), h('span', { class: 'tile-label' }, label));
@@ -1624,9 +1627,11 @@ function reportsScreen() {
       h('section', { class: 'card report-card' },
         h('h2', {}, 'Variance'),
         varianceBars(biggestVariances(data.beers))),
-      h('section', { class: 'card report-card' },
+      h('section', { class: 'card report-card wide' },
         h('h2', {}, 'Daily sales'),
-        dailyBars(bucketDayRows(data.dayRows, 21)))),
+        segmented([{ id: 7, label: '7 days' }, { id: 21, label: '21 days' }, { id: 30, label: '30 days' }], dailyN,
+          (id) => { r.dailyDays = id; render(); }),
+        dailyBars(dailyRows))),
   );
 }
 

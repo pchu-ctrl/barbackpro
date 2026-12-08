@@ -632,14 +632,13 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .var-bar.over { background: var(--danger); }
 .var-bar.under { background: var(--ok); }
 
-/* Daily sales: one thin horizontal bar per day, packed to fit the card. */
-.day-chart { display: flex; flex-direction: column; gap: 5px; }
-.day-row { display: grid; grid-template-columns: 76px 1fr 30px; align-items: center; gap: 8px; font-size: 12px; line-height: 14px; }
-.day-name { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.day-track { height: 6px; background: var(--fill); border-radius: 3px; overflow: hidden; }
-.day-bar { height: 100%; border-radius: 3px; background: var(--accent); }
-.day-bar.partial { opacity: 0.45; }
-.day-value { text-align: right; font-weight: 500; }
+/* Daily sales: vertical columns, one per day, across the full card width. */
+svg.day-bars { display: block; width: 100%; height: auto; margin-top: 4px; }
+.day-axis { stroke: var(--line); stroke-width: 1; }
+.day-col { fill: var(--accent); }
+.day-col.partial { opacity: 0.45; }
+.day-col.none { fill: var(--faint); }
+svg.day-bars .day-value { fill: var(--text); }
 
 /* MARK: Sections (beer, wine, liquor) */
 

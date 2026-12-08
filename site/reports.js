@@ -216,17 +216,34 @@ export function varianceBars(beers) {
 }
 
 /** Bottles sold per day as horizontal bars, one row per day (the same layout as the variance list). */
+/** Bottles sold per day as vertical columns: days along the bottom, sales up the side. Full card width. */
 export function dailyBars(dayRows) {
+  const w = 900;
+  const h = 380;
+  const top = 24;
+  const base = h - 44;
   const max = Math.max(1, ...dayRows.map((d) => d.sold));
-  return htmlEl('div', { class: 'day-chart', role: 'img', 'aria-label': 'Bottles sold each day' }, ...dayRows.map((d) => {
-    const label = d.label ?? dayFromString(d.day).toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' });
-    const pct = (d.sold / max) * 100;
-    return htmlEl('div', { class: 'day-row' },
-      htmlEl('span', { class: 'day-name', text: label }),
-      htmlEl('div', { class: 'day-track' },
-        d.sold > 0
-          ? htmlEl('div', { class: `day-bar ${d.complete ? 'done' : 'partial'}`, style: `width:${pct}%` })
-          : null),
-      htmlEl('span', { class: 'mono day-value', text: d.sold > 0 ? String(d.sold) : '–' }));
-  }));
+  const slot = w / dayRows.length;
+  const bw = Math.min(slot * 0.3, 14); // narrow, like the variance bars; empty days keep their slot
+  const svg = el('svg', { viewBox: `0 0 ${w} ${h}`, class: 'chart day-bars', role: 'img', 'aria-label': 'Bottles sold each day' });
+  svg.append(el('line', { x1: 0, x2: w, y1: base, y2: base, class: 'day-axis' }));
+  dayRows.forEach((d, i) => {
+    const x = i * slot + (slot - bw) / 2;
+    const barH = (d.sold / max) * (base - top);
+    const y = base - barH;
+    if (d.sold > 0) {
+      svg.append(el('rect', { x, y, width: bw, height: Math.max(barH, 1), rx: 2, class: `day-col ${d.complete ? 'done' : 'partial'}` }));
+      svg.append(el('text', { x: x + bw / 2, y: y - 6, 'text-anchor': 'middle', class: 'chart-small day-value' }, document.createTextNode(String(d.sold))));
+    }
+    // Single days: weekday above the date. Grouped windows already carry a date range label.
+    const date = d.label ?? dayFromString(d.day).toLocaleDateString('en-US', { month: 'numeric', day: 'numeric' });
+    if (d.label) {
+      svg.append(el('text', { x: x + bw / 2, y: base + 18, 'text-anchor': 'middle', class: 'chart-small' }, document.createTextNode(date)));
+    } else {
+      const weekday = dayFromString(d.day).toLocaleDateString('en-US', { weekday: 'short' });
+      svg.append(el('text', { x: x + bw / 2, y: base + 16, 'text-anchor': 'middle', class: 'chart-small' }, document.createTextNode(weekday)));
+      svg.append(el('text', { x: x + bw / 2, y: base + 32, 'text-anchor': 'middle', class: 'chart-small' }, document.createTextNode(date)));
+    }
+  });
+  return svg;
 }
