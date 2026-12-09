@@ -1,0 +1,8 @@
+{
+  // Serves this folder as a static site. Cloudflare reads it when the admin site is deployed.
+  "name": "barbackpro-admin",
+  "compatibility_date": "2026-01-01",
+  "assets": {
+    "directory": "./"
+  }
+}
