@@ -52,7 +52,24 @@ async function sendSignInLink(email) {
     headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, create_user: false }),
   });
-  if (!res.ok) throw new Error('We couldn\'t send a sign-in link to that address.');
+  if (!res.ok) throw new Error('We couldn\'t send a sign-in email to that address.');
+}
+
+/** Signs in with the code from the sign-in email. */
+async function verifyEmailCode(email, code) {
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/verify`, {
+    method: 'POST',
+    headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type: 'email', email, token: String(code).replace(/\D/g, '') }),
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok || !j.access_token) throw new Error('That code didn\'t work. Check it, or send a new one.');
+  saveSession({
+    access: j.access_token,
+    refresh: j.refresh_token,
+    expiresAt: Date.now() + (j.expires_in ?? 3600) * 1000,
+    email: j.user?.email ?? email,
+  });
 }
 
 class SignInNeeded extends Error {}
@@ -194,19 +211,47 @@ function drawNav(active) {
 function showSignIn(message) {
   drawNav(null);
   const email = el('input', { type: 'email', placeholder: 'Your sign-in email', required: true, autocomplete: 'email' });
-  const status = el('p', { class: 'muted' }, 'We\'ll email you a sign-in link. Open it on this computer.');
+  const status = el('p', { class: 'muted' }, 'We\'ll email you a sign-in code.');
   const form = el('form', { class: 'inline', onsubmit: async (e) => {
     e.preventDefault();
+    const address = email.value.trim();
     try {
-      await sendSignInLink(email.value.trim());
-      status.textContent = 'Check your email for the sign-in link.';
+      await sendSignInLink(address);
+      showCodeEntry(address);
     } catch (err) {
       status.textContent = err.message;
     }
   } },
     email,
-    el('button', { class: 'primary', type: 'submit' }, 'Send link'));
+    el('button', { class: 'primary', type: 'submit' }, 'Send code'));
   setView(h1('Admin sign-in'), message ? notice(message) : null, status, form);
+  email.focus();
+}
+
+function showCodeEntry(address) {
+  const code = el('input', {
+    type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code',
+    placeholder: 'Code from the email', required: true, maxlength: 12,
+  });
+  const status = el('p', { class: 'muted' }, `We sent a code to ${address}. Enter it here.`);
+  const verify = el('button', { class: 'primary', type: 'submit' }, 'Sign in');
+  const form = el('form', { class: 'inline', onsubmit: async (e) => {
+    e.preventDefault();
+    verify.disabled = true;
+    try {
+      await verifyEmailCode(address, code.value);
+      history.replaceState(null, '', `${location.pathname}#overview`);
+      await route();
+    } catch (err) {
+      status.textContent = err.message;
+      verify.disabled = false;
+    }
+  } },
+    code,
+    verify);
+  const back = el('button', { type: 'button', onclick: () => showSignIn() }, 'Use a different email');
+  setView(h1('Admin sign-in'), status, form, el('p', {}, back));
+  code.focus();
 }
 
 // ---------- views ----------
