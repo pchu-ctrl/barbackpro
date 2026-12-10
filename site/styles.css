@@ -1,81 +1,82 @@
-/* Teal ink: quiet neutrals, one deep teal for actions, a bright teal for live status. */
+/* Black, white and amber: black and white for everything, amber only for warnings and live status. */
 :root {
-  --bg: #f8f9f9;
+  --bg: #fafafa;
   --card: #ffffff;
-  --card-2: #f3f5f5;                   /* column header */
-  --text: #0f1a19;
-  --muted: #5f6b6a;
-  --faint: #a3adac;
-  --line: #e6eaea;
-  --fill: rgba(11, 53, 51, 0.06);
-  --primary: #0b3533;                  /* filled buttons */
-  --primary-hover: #134a47;
-  --accent: #0b5e58;                   /* links, icons, selected text */
-  --accent-soft: #e3f6f3;
+  --card-2: #f5f5f5;                   /* column header */
+  --text: #111111;
+  --muted: #666666;
+  --faint: #a6a6a6;
+  --line: #e7e7e7;
+  --fill: rgba(0, 0, 0, 0.05);
+  --primary: #111111;                  /* filled buttons */
+  --primary-hover: #333333;
+  --accent: #111111;                   /* links, icons, selected text */
+  --accent-soft: #efefef;
   --accent-ink: #ffffff;
-  --live: #2dd4bf;
+  --live: #f59e0b;                     /* amber: live status */
   --danger: #dc2626;
   --danger-soft: rgba(220, 38, 38, 0.08);
-  --ok: #0d9488;
-  --warn: #b45309;
+  --ok: #3f3f3f;
+  --warn: #b45309;                     /* amber: needs attention */
   --bar: rgba(255, 255, 255, 0.88);
   --seg-on: #ffffff;
-  --shadow: 0 1px 2px rgba(15, 26, 25, 0.04);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
   --radius: 8px;
   --gutter: 16px;
-  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+  --mono: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;  /* numbers and labels: system font, even-width digits */
+  --code: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;                       /* sign-in codes and links only */
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0b1212;
-    --card: #121b1b;
-    --card-2: #172222;
-    --text: #e8eeed;
-    --muted: #8a9998;
-    --faint: #4a5857;
-    --line: #223030;
-    --fill: rgba(45, 212, 191, 0.07);
-    --primary: #13615b;
-    --primary-hover: #187a72;
-    --accent: #7fd1c6;
-    --accent-soft: rgba(127, 209, 198, 0.10);
-    --accent-ink: #ecfdf9;
-    --live: #2dd4bf;
+    --bg: #0c0c0c;
+    --card: #161616;
+    --card-2: #1c1c1c;
+    --text: #f2f2f2;
+    --muted: #9a9a9a;
+    --faint: #555555;
+    --line: #2a2a2a;
+    --fill: rgba(255, 255, 255, 0.06);
+    --primary: #f2f2f2;
+    --primary-hover: #d9d9d9;
+    --accent: #f2f2f2;
+    --accent-soft: rgba(255, 255, 255, 0.09);
+    --accent-ink: #0c0c0c;
+    --live: #f5a524;
     --danger: #f87171;
     --danger-soft: rgba(248, 113, 113, 0.14);
-    --ok: #6cc9bc;
-    --warn: #fbbf24;
-    --bar: rgba(11, 18, 18, 0.88);
-    --seg-on: #223030;
+    --ok: #c8c8c8;
+    --warn: #f5a524;
+    --bar: rgba(12, 12, 12, 0.88);
+    --seg-on: #2a2a2a;
     --shadow: none;
     color-scheme: dark;
   }
 }
 
 :root[data-theme="dark"] {
-  --bg: #0b1212;
-  --card: #121b1b;
-  --card-2: #172222;
-  --text: #e8eeed;
-  --muted: #8a9998;
-  --faint: #4a5857;
-  --line: #223030;
-  --fill: rgba(45, 212, 191, 0.07);
-  --primary: #13615b;
-  --primary-hover: #187a72;
-  --accent: #7fd1c6;
-  --accent-soft: rgba(127, 209, 198, 0.10);
-  --accent-ink: #ecfdf9;
-  --live: #2dd4bf;
+  --bg: #0c0c0c;
+  --card: #161616;
+  --card-2: #1c1c1c;
+  --text: #f2f2f2;
+  --muted: #9a9a9a;
+  --faint: #555555;
+  --line: #2a2a2a;
+  --fill: rgba(255, 255, 255, 0.06);
+  --primary: #f2f2f2;
+  --primary-hover: #d9d9d9;
+  --accent: #f2f2f2;
+  --accent-soft: rgba(255, 255, 255, 0.09);
+  --accent-ink: #0c0c0c;
+  --live: #f5a524;
   --danger: #f87171;
   --danger-soft: rgba(248, 113, 113, 0.14);
-  --ok: #6cc9bc;
-  --warn: #fbbf24;
-  --bar: rgba(11, 18, 18, 0.88);
-  --seg-on: #223030;
+  --ok: #c8c8c8;
+  --warn: #f5a524;
+  --bar: rgba(12, 12, 12, 0.88);
+  --seg-on: #2a2a2a;
   --shadow: none;
   color-scheme: dark;
 }
@@ -468,7 +469,7 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   width: 120px;
   height: 120px;
   border-radius: 27px;
-  box-shadow: 0 14px 30px -8px rgba(11, 53, 51, 0.35), 0 1px 2px rgba(0, 0, 0, 0.10);
+  box-shadow: 0 14px 30px -8px rgba(0, 0, 0, 0.22), 0 1px 2px rgba(0, 0, 0, 0.10);
 }
 /* Welcome screen only: these animations must not replay on the top-left logo in the app. */
 .home .logo { animation: logo-in 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both, logo-float 6s ease-in-out 1s infinite; }
@@ -499,7 +500,7 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .stack { display: flex; flex-direction: column; gap: 10px; }
 
 .code-big {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--code);
   font-size: 17px;
   font-weight: 500;
   letter-spacing: 0.03em;
@@ -878,7 +879,7 @@ svg.day-bars .day-value { fill: var(--text); }
 .trial-note small { color: var(--muted); font-size: 12px; }
 .big-intro { font-size: 15px; font-weight: 500; line-height: 1.4; }
 
-/* MARK: Teal ink finish. Quieter type, hairline borders, mono labels, gentle motion.
+/* MARK: Finish. Quieter type, hairline borders, small labels, gentle motion.
    Kept last so it settles the look over the older iOS-style rules above. */
 
 html, body { font-size: 14px; line-height: 1.45; letter-spacing: -0.005em; }
@@ -932,7 +933,7 @@ h2 { font-size: 14px; font-weight: 500; }
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--live) 22%, transparent);
 }
 
-/* Inputs: hairline, teal focus ring. Phones keep 16px so iOS doesn't zoom. */
+/* Inputs: hairline, soft focus ring. Phones keep 16px so iOS doesn't zoom. */
 input[type="text"], input[type="email"], input[type="number"], input[type="date"] {
   border: 1px solid var(--line); border-radius: var(--radius); font-size: 16px;
   transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease);
@@ -941,7 +942,7 @@ input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px 
 
 .segmented { background: var(--fill); border-radius: var(--radius); }
 .segmented button { font-weight: 500; transition: background-color 150ms var(--ease), color 150ms var(--ease); }
-.segmented button.on { font-weight: 500; box-shadow: 0 1px 2px rgba(15, 26, 25, 0.08), 0 0 0 1px var(--line); }
+.segmented button.on { font-weight: 500; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 0 0 1px var(--line); }
 
 .nav-item, .side-item, .side-link { transition: background-color 120ms var(--ease), color 120ms var(--ease); }
 .nav-item.on, .side-item.on { background: var(--accent-soft); color: var(--accent); }
@@ -976,7 +977,7 @@ input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px 
 
 .code-panel { border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 8px; }
 .code-label { font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-.code-panel .code-big { font-family: var(--mono); background: var(--accent-soft); color: var(--accent); font-size: 19px; }
+.code-panel .code-big { font-family: var(--code); background: var(--accent-soft); color: var(--accent); font-size: 19px; }
 .copy-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .copy-pair .btn { min-height: 42px; font-size: 13px; }
 .btn.copied { color: var(--accent); border-color: var(--accent); }
@@ -999,7 +1000,7 @@ input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px 
 .signin .card { margin-left: 0; margin-right: 0; }
 .notice { color: var(--text); border-color: var(--accent); background: var(--accent-soft); }
 .invite-link {
-  font-family: var(--mono);
+  font-family: var(--code);
   font-size: 12px;
   color: var(--accent);
   background: var(--accent-soft);
@@ -1151,4 +1152,10 @@ input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px 
   .report-picker { grid-template-columns: 170px 1fr; }
   .picker-presets { flex-direction: column; flex-wrap: nowrap; }
   .picker-option { text-align: left; border-radius: 8px; }
+}
+
+/* Dark mode: a hairline ring so the black logo tile doesn't melt into the background. */
+:root[data-theme="dark"] .logo, :root[data-theme="dark"] .shell-logo { box-shadow: 0 0 0 1px var(--line); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .logo, :root:not([data-theme="light"]) .shell-logo { box-shadow: 0 0 0 1px var(--line); }
 }

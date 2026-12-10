@@ -406,7 +406,7 @@ const isDesktop = () => window.matchMedia('(min-width: 900px)').matches;
 // One image element, reused on every redraw. Making a new <img> each time flickers while it decodes.
 let logoEl = null;
 const shellLogo = () => {
-  if (!logoEl) logoEl = h('img', { class: 'shell-logo', src: 'icon-192.png', alt: '', width: 32, height: 32 });
+  if (!logoEl) logoEl = h('img', { class: 'shell-logo', src: 'logo.svg', alt: '', width: 32, height: 32 });
   return logoEl;
 };
 
@@ -525,7 +525,7 @@ function welcomeScreen() {
   const step = (...parts) => h('li', {}, ...parts);
   return screen(
     h('section', { class: 'home' },
-      h('img', { class: 'logo', src: 'icon-512.png', alt: '', width: 120, height: 120 }),
+      h('img', { class: 'logo', src: 'logo.svg', alt: '', width: 120, height: 120 }),
       h('h1', { class: 'brand' }, 'BarBack Pro'),
       h('p', { class: 'tagline' }, 'Effortless beer counts, synced across your team')),
     noticeLine(),
@@ -798,7 +798,7 @@ function inviteScreen() {
   if (info === false) {
     return screen(
       h('section', { class: 'home' },
-        h('img', { class: 'logo', src: 'icon-512.png', alt: '', width: 96, height: 96 }),
+        h('img', { class: 'logo', src: 'logo.svg', alt: '', width: 96, height: 96 }),
         h('h1', { class: 'brand' }, 'This link has expired')),
       h('p', { class: 'muted center' }, 'Invite links work for 7 days, and the owner can turn them off. Ask the owner for a new one.'),
       cancel);
@@ -837,7 +837,7 @@ function inviteScreen() {
   if (!user || !store.state.userName) ui.focus = ui.focus ?? 'input[aria-label="Your name"]';
   return screen(
     h('section', { class: 'home' },
-      h('img', { class: 'logo', src: 'icon-512.png', alt: '', width: 96, height: 96 }),
+      h('img', { class: 'logo', src: 'logo.svg', alt: '', width: 96, height: 96 }),
       h('h1', { class: 'brand' }, bizName ? `Join ${bizName}` : "You're invited"),
       h('p', { class: 'tagline' }, 'Enter your name. Your team sees it next to the counts you enter.')),
     h('div', { class: 'card form-card' }, h('label', { class: 'field' }, h('span', {}, 'Your name'), nameInput)),

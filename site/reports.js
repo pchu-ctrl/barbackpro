@@ -3,12 +3,12 @@
 import { tallyTotal, addDays, localDay, dayFromString, parseCountKey } from './model.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-// Chart colours follow the theme: deep to pale teal in light mode, muted teals in dark mode.
+// Chart colours follow the theme: black, amber and greys in light mode; white, amber and greys in dark mode.
 const isDark = () => document.documentElement.dataset.theme === 'dark'
   || (document.documentElement.dataset.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
 const CHART = {
-  light: { palette: ['#0b5e58', '#14b8a6', '#5eead4', '#134e4a', '#99f6e4'], other: '#c9d1d0', gap: '#ffffff', done: '#0b5e58', partial: '#5eead4' },
-  dark: { palette: ['#2f9d92', '#1d6f68', '#6cc9bc', '#174e4a', '#a3ddd5'], other: '#3a4847', gap: '#121b1b', done: '#2f9d92', partial: '#1d6f68' },
+  light: { palette: ['#111111', '#d97706', '#6b6b6b', '#fbbf24', '#bdbdbd'], other: '#e3e3e3', gap: '#ffffff', done: '#111111', partial: '#fbbf24' },
+  dark: { palette: ['#f2f2f2', '#f5a524', '#8a8a8a', '#b45309', '#4d4d4d'], other: '#2e2e2e', gap: '#161616', done: '#f2f2f2', partial: '#f5a524' },
 };
 const chartColors = () => CHART[isDark() ? 'dark' : 'light'];
 
