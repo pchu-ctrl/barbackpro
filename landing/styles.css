@@ -1,40 +1,40 @@
-/* Teal ink, matching the app: quiet neutrals, one deep teal for actions, hairline borders. */
+/* Black, white and amber, matching the app. Amber for the call-to-action buttons and the small highlights. */
 :root {
-  --bg: #f8f9f9;
+  --bg: #fafafa;
   --card: #ffffff;
-  --card-2: #f3f5f5;
-  --text: #0f1a19;
-  --muted: #5f6b6a;
-  --line: #e6eaea;
-  --primary: #0b3533;
-  --primary-hover: #134a47;
-  --accent: #0b5e58;
-  --accent-soft: #e3f6f3;
-  --accent-ink: #ffffff;
-  --live: #2dd4bf;
-  --warm: #a4601a;
-  --warm-soft: #f3e3cf;
+  --card-2: #f5f5f5;
+  --text: #111111;
+  --muted: #666666;
+  --line: #e7e7e7;
+  --primary: #f5a524;                  /* amber call-to-action buttons */
+  --primary-hover: #e8940f;
+  --accent: #111111;                   /* links */
+  --accent-soft: #efefef;
+  --accent-ink: #111111;               /* text on amber buttons */
+  --live: #f59e0b;
+  --warm: #b45309;                     /* amber labels and step numbers */
+  --warm-soft: #fef3e2;
   --radius: 10px;
-  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+  --mono: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0b1212;
-    --card: #121b1b;
-    --card-2: #172222;
-    --text: #e8eeed;
-    --muted: #8a9998;
-    --line: #223030;
-    --primary: #13615b;
-    --primary-hover: #187a72;
-    --accent: #7fd1c6;
-    --accent-soft: rgba(127, 209, 198, 0.10);
-    --accent-ink: #ecfdf9;
-    --warm: #e8b070;
-    --warm-soft: rgba(232, 176, 112, 0.12);
+    --bg: #0c0c0c;
+    --card: #161616;
+    --card-2: #1c1c1c;
+    --text: #f2f2f2;
+    --muted: #9a9a9a;
+    --line: #2a2a2a;
+    --primary: #f5a524;
+    --primary-hover: #ffb84a;
+    --accent: #f2f2f2;
+    --accent-soft: rgba(255, 255, 255, 0.09);
+    --accent-ink: #111111;
+    --warm: #f5a524;
+    --warm-soft: rgba(245, 165, 36, 0.12);
     color-scheme: dark;
   }
 }
@@ -61,7 +61,7 @@ body::before {
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background-image: url("img/doodle-tile.svg?v=20261207f");
+  background-image: url("img/doodle-tile.svg?v=20261210a");
   background-size: 160px 160px;
   opacity: 0.05;
   -webkit-mask-image: radial-gradient(ellipse at center, transparent 0%, transparent 30%, #000 85%);
@@ -120,7 +120,7 @@ a { color: var(--accent); text-underline-offset: 3px; }
 }
 .btn:hover:not(:disabled) { border-color: var(--muted); }
 .btn:active:not(:disabled) { transform: scale(0.98); }
-.btn.primary { background: var(--primary); color: var(--accent-ink); border-color: transparent; }
+.btn.primary { background: var(--primary); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
 .btn.primary:hover:not(:disabled) { background: var(--primary-hover); }
 .btn.big { min-height: 46px; font-size: 15px; padding: 0 22px; }
 .btn.small { min-height: 34px; font-size: 13px; padding: 0 12px; }
@@ -166,9 +166,9 @@ h1 { font-size: clamp(32px, 5.2vw, 52px); line-height: 1.08; font-weight: 500; l
   width: min(270px, 74vw);
   padding: 8px;
   border-radius: 40px;
-  background: #0f1a19;
+  background: #111111;
   border: 1px solid var(--line);
-  box-shadow: 0 30px 70px -20px rgba(140, 80, 25, 0.28);
+  box-shadow: 0 30px 70px -20px rgba(0, 0, 0, 0.25);
 }
 .screen-stack { position: relative; border-radius: 32px; overflow: hidden; background: var(--card); }
 .screen-stack img {
@@ -187,17 +187,17 @@ h1 { font-size: clamp(32px, 5.2vw, 52px); line-height: 1.08; font-weight: 500; l
 .laptops h2 { margin-bottom: 28px; }
 .laptop-frame { margin: 0; }
 .laptop-screen {
-  background: #0f1a19;
+  background: #111111;
   border-radius: 14px 14px 4px 4px;
   padding: 10px 10px 6px;
-  box-shadow: 0 30px 70px -24px rgba(140, 80, 25, 0.3);
+  box-shadow: 0 30px 70px -24px rgba(0, 0, 0, 0.25);
 }
 .laptop-screen img { width: 100%; height: auto; border-radius: 6px; }
 .laptop-base {
   height: 12px;
   margin: 0 -3.5%;
   border-radius: 0 0 12px 12px;
-  background: linear-gradient(#d6dddc, #aab6b5);
+  background: linear-gradient(#dcdcdc, #b0b0b0);
 }
 .laptop-frame figcaption { margin-top: 14px; font-size: 14px; color: var(--muted); text-align: center; }
 .laptop-pair { display: grid; gap: 28px; margin-top: 40px; grid-template-columns: 1fr; }
@@ -271,7 +271,7 @@ h2 { font-size: clamp(24px, 3.2vw, 32px); font-weight: 500; letter-spacing: -0.0
   color: var(--text);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.25);
 }
-.setup::backdrop { background: rgba(11, 18, 18, 0.45); }
+.setup::backdrop { background: rgba(0, 0, 0, 0.45); }
 .setup h2 { font-size: 20px; margin-bottom: 14px; }
 .setup-close { position: absolute; top: 12px; right: 12px; margin: 0; }
 .icon { appearance: none; border: 0; background: none; color: var(--muted); font-size: 26px; line-height: 1; cursor: pointer; }
@@ -323,10 +323,8 @@ a.option:hover { border-color: var(--accent); }
 .legal li { margin-bottom: 6px; }
 .draft-note {
   display: inline-block;
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 600;
   background: var(--accent-soft);
   color: var(--accent);
   padding: 6px 10px;
