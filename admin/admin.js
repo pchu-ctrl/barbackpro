@@ -274,15 +274,51 @@ function showCodeEntry(address, earlier = false) {
 
 // ---------- views ----------
 
+// Monthly list prices. Yearly plans are counted at their monthly price (the database doesn't store which).
+const PLAN_PRICES = { starter: 10, unlimited: 25 };
+const money = (n) => '$' + n.toLocaleString('en-US');
+
+/**
+ * Estimated monthly revenue: each paying business at its plan's monthly price.
+ * "Paying" means it has a Stripe subscription; active businesses without one were grandfathered in for free.
+ */
+function revenueEstimate(list) {
+  const knowsPaying = list.some((b) => b.paying !== undefined);
+  const plans = { starter: 0, unlimited: 0 };
+  let free = 0;
+  let trials = 0;
+  for (const b of list) {
+    if (b.status === 'trialing') { trials += 1; continue; }
+    if (b.status !== 'active') continue;
+    if (knowsPaying && !b.paying) { free += 1; continue; }
+    if (b.plan in plans) plans[b.plan] += 1;
+  }
+  const total = Object.entries(plans).reduce((n, [p, c]) => n + c * PLAN_PRICES[p], 0);
+  return { total, plans, free, trials, knowsPaying };
+}
+
+function revenueLines(r) {
+  const parts = Object.entries(r.plans).map(([p, c]) =>
+    `${p === 'starter' ? 'Starter' : 'Unlimited'}: ${c} × ${money(PLAN_PRICES[p])} = ${money(c * PLAN_PRICES[p])}`);
+  const notes = [];
+  if (r.free) notes.push(`${r.free} free (grandfathered, no Stripe) not counted`);
+  if (r.trials) notes.push(`${r.trials} on trial, worth ${money(r.trials * PLAN_PRICES.starter)} to ${money(r.trials * PLAN_PRICES.unlimited)} a month if they all convert`);
+  if (!r.knowsPaying) notes.push('Free grandfathered businesses are counted until the admin database update is run');
+  notes.push('Yearly plans are counted at the monthly price');
+  return [el('p', {}, parts.join(' · ')), el('p', { class: 'muted small' }, notes.join('. ') + '.')];
+}
+
 async function showOverview() {
   drawNav('overview');
-  const d = await rpc('admin_overview');
+  const [d, list] = await Promise.all([rpc('admin_overview'), rpc('admin_businesses')]);
+  const rev = revenueEstimate(list);
   const days = [...d.signups].reverse(); // newest first
   const peak = Math.max(1, ...d.signups.map((x) => x.accounts + x.businesses));
   setView(
     h1('Overview'),
     el('p', { class: 'muted small' }, `Updated ${fmt(d.server_time)}`),
     el('div', { class: 'tiles' },
+      tile('Est. monthly revenue', money(rev.total)),
       tile('Accounts', d.accounts),
       tile('Businesses', d.businesses),
       tile('Active businesses, 7 days', d.active_businesses_7d),
@@ -294,6 +330,8 @@ async function showOverview() {
     el('p', {},
       ['trialing', 'active', 'locked'].map((k) => el('span', { style: 'margin-right:16px' },
         statusBadge(k), ` ${d.statuses?.[k] ?? 0}`))),
+    h2('Estimated monthly revenue'),
+    ...revenueLines(rev),
     h2('Last 30 days'),
     table(['Day', 'New accounts', 'New businesses', ''],
       days.map((x) => el('tr', {},
