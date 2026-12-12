@@ -51,15 +51,24 @@ export const SECTIONS = {
   liquor: {
     title: 'Liquor',
     // Open bottles are counted in tenths: 6 means 0.6 of a bottle (two open bottles can add up past 1).
+    // Deliveries are always full bottles, so they show cases and bottles instead (see unitsForArea).
     units: [
-      { id: 'singles', size: 1, label: 'Bottle', short: 'BTL' },
-      { id: 'tenths', size: 0.1, label: 'Open bottle', short: 'OPEN', tenths: true },
+      { id: 'cases', size: 12, label: '12 Case', short: '12 CS', deliveredOnly: true },
+      { id: 'singles', size: 1, label: 'Bottle', short: 'BTL', deliveredShort: 'EA' },
+      { id: 'tenths', size: 0.1, label: 'Open bottle', short: 'OPEN', tenths: true, notDelivered: true },
     ],
   },
 };
 export const SECTION_ORDER = ['beer', 'wine', 'liquor'];
 export const normalizeSection = (s) => (SECTIONS[s] ? s : 'beer');
 export const sectionUnits = (section) => SECTIONS[normalizeSection(section)].units;
+/** The counters an area shows: liquor deliveries are cases and bottles, liquor counts are bottles and open bottles. */
+export const unitsForArea = (section, area) => {
+  const delivered = area === 'delivered';
+  return sectionUnits(section)
+    .filter((u) => (delivered ? !u.notDelivered : !u.deliveredOnly))
+    .map((u) => (delivered && u.deliveredShort ? { ...u, short: u.deliveredShort } : u));
+};
 
 export const emptyTally = () => ({ cases: 0, sixPacks: 0, singles: 0, tenths: 0, pours: {} });
 /** Rounds to two decimal places, so sums of open bottles and glasses don't show float noise (0.1 + 0.2). */

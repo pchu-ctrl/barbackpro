@@ -1,6 +1,6 @@
 // Every screen. Text from users is always added as text (never as HTML).
 import {
-  SESSION_AREAS, AREAS, UNITS, SECTIONS, SECTION_ORDER, sectionUnits, tallyTotal, tallyIsEmpty, roundQty, fmtQty,
+  SESSION_AREAS, AREAS, UNITS, SECTIONS, SECTION_ORDER, sectionUnits, unitsForArea, tallyTotal, tallyIsEmpty, roundQty, fmtQty,
   isPourSection, POUR_SECTIONS, DEFAULT_SALES_UNITS, MAX_SALES_UNITS, BOTTLE_SIZES, DEFAULT_BOTTLE_ML,
   localDay, addDays, dayFromString, cleanText,
 } from './model.js';
@@ -1186,7 +1186,7 @@ function rowUnits(section) {
     const units = ctx.store.salesUnits(section);
     if (units.length) return units.map((u) => ({ ...u, pour: true, label: u.name, short: u.name }));
   }
-  return sectionUnits(section);
+  return unitsForArea(section, ui.area);
 }
 
 function beerRow(beer, t, session = ui.session, units = sectionUnits(beer.section)) {
