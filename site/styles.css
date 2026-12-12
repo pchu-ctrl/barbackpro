@@ -1159,3 +1159,6 @@ input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .logo, :root:not([data-theme="light"]) .shell-logo { box-shadow: 0 0 0 1px var(--line); }
 }
+
+/* Open-bottle counter (liquor): "0.6" needs the full box width. */
+.counter.tenths input[type="number"] { padding-left: 2px; padding-right: 2px; }

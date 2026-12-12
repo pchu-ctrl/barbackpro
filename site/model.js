@@ -50,18 +50,26 @@ export const SECTIONS = {
   },
   liquor: {
     title: 'Liquor',
-    units: [{ id: 'singles', size: 1, label: 'Bottle', short: 'BTL' }],
+    // Open bottles are counted in tenths: 6 means 0.6 of a bottle (two open bottles can add up past 1).
+    units: [
+      { id: 'singles', size: 1, label: 'Bottle', short: 'BTL' },
+      { id: 'tenths', size: 0.1, label: 'Open bottle', short: 'OPEN', tenths: true },
+    ],
   },
 };
 export const SECTION_ORDER = ['beer', 'wine', 'liquor'];
 export const normalizeSection = (s) => (SECTIONS[s] ? s : 'beer');
 export const sectionUnits = (section) => SECTIONS[normalizeSection(section)].units;
 
-export const emptyTally = () => ({ cases: 0, sixPacks: 0, singles: 0 });
+export const emptyTally = () => ({ cases: 0, sixPacks: 0, singles: 0, tenths: 0 });
+/** Rounds to one decimal place, so sums of open-bottle tenths don't show float noise (0.1 + 0.2). */
+export const round1 = (n) => Math.round(n * 10) / 10;
+/** A bottle count for display: 12, 3.6, -0.4. */
+export const fmtQty = (n) => String(round1(n || 0));
 /** Bottles in a tally, using the section's pack sizes (beer by default). */
 export const tallyTotal = (t, section = 'beer') =>
-  sectionUnits(section).reduce((n, u) => n + (t[u.id] || 0) * u.size, 0);
-export const tallyIsEmpty = (t) => !t.cases && !t.sixPacks && !t.singles;
+  round1(sectionUnits(section).reduce((n, u) => n + (t[u.id] || 0) * u.size, 0));
+export const tallyIsEmpty = (t) => !t.cases && !t.sixPacks && !t.singles && !t.tenths;
 
 /** "yyyy-MM-dd|am|bar|<beer id>". Delivered and Sales use "day" instead of am/pm. */
 export function countKey(date, session, area, beerId) {

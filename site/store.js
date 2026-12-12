@@ -4,7 +4,7 @@ import * as db from './db.js';
 import { countKey, parseCountKey, emptyTally, tallyIsEmpty, AREAS, iso, parseTs, cleanText, SECTION_ORDER, normalizeSection, DEFAULT_AREAS } from './model.js';
 import { MAX_BUSINESS_NAME, MAX_PERSON_NAME } from './config.js';
 
-const TALLY_FIELDS = ['cases', 'sixPacks', 'singles'];
+const TALLY_FIELDS = ['cases', 'sixPacks', 'singles', 'tenths'];
 
 /** Last-write-wins: later edit time wins; equal times are broken by device id, like the server. */
 export function isNewer(a, b) {
@@ -31,6 +31,7 @@ export function entryFromRemote(c) {
     cases: c.cases ?? 0,
     sixPacks: c.six_packs ?? 0,
     singles: c.singles ?? 0,
+    tenths: c.tenths ?? 0,
     editedAt: parseTs(c.edited_at) ?? 0,
     deviceId: c.device_id ?? '',
     editedBy: c.edited_by || undefined,
@@ -83,6 +84,7 @@ export function toRemoteCount(key, e) {
     cases: e.cases,
     six_packs: e.sixPacks,
     singles: e.singles,
+    tenths: e.tenths ?? 0,
     edited_at: iso(e.editedAt),
     device_id: e.deviceId,
   };
@@ -180,7 +182,7 @@ export class LocalStore {
 
   tally(day, session, area, beerId) {
     const e = this.counts.get(countKey(day, session, area, beerId));
-    return e ? { cases: e.cases, sixPacks: e.sixPacks, singles: e.singles } : emptyTally();
+    return e ? { cases: e.cases, sixPacks: e.sixPacks, singles: e.singles, tenths: e.tenths ?? 0 } : emptyTally();
   }
 
   /** Everything on this phone, for uploading when a new business is set up. */
@@ -197,12 +199,13 @@ export class LocalStore {
   setTally(day, session, area, beerId, t) {
     const key = countKey(day, session, area, beerId);
     const cur = this.counts.get(key);
-    if (cur && TALLY_FIELDS.every((f) => cur[f] === t[f])) return false;
+    if (cur && TALLY_FIELDS.every((f) => (cur[f] ?? 0) === (t[f] ?? 0))) return false;
     if (!cur && tallyIsEmpty(t)) return false;
     this.counts.set(key, {
       cases: t.cases,
       sixPacks: t.sixPacks,
       singles: t.singles,
+      tenths: t.tenths ?? 0,
       editedAt: Date.now(),
       deviceId: this.state.deviceId,
       editedBy: this.state.userName || undefined,
@@ -214,7 +217,7 @@ export class LocalStore {
 
   adjust(day, session, area, beerId, unit, delta) {
     const t = this.tally(day, session, area, beerId);
-    t[unit] = Math.max(0, t[unit] + delta);
+    t[unit] = Math.max(0, (t[unit] ?? 0) + delta);
     return this.setTally(day, session, area, beerId, t);
   }
 
@@ -291,7 +294,7 @@ export class LocalStore {
     let changed = 0;
     for (const b of this.brandList) {
       const t = this.tally(fromDay, fromSession, area, b.id);
-      if (this.setTally(toDay, toSession, area, b.id, { cases: t.cases, sixPacks: t.sixPacks, singles: t.singles })) changed += 1;
+      if (this.setTally(toDay, toSession, area, b.id, { cases: t.cases, sixPacks: t.sixPacks, singles: t.singles, tenths: t.tenths })) changed += 1;
     }
     return changed;
   }

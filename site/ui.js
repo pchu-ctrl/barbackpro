@@ -1,6 +1,6 @@
 // Every screen. Text from users is always added as text (never as HTML).
 import {
-  SESSION_AREAS, AREAS, UNITS, SECTIONS, SECTION_ORDER, sectionUnits, tallyTotal, tallyIsEmpty,
+  SESSION_AREAS, AREAS, UNITS, SECTIONS, SECTION_ORDER, sectionUnits, tallyTotal, tallyIsEmpty, round1, fmtQty,
   localDay, addDays, dayFromString, cleanText,
 } from './model.js';
 import { MAX_BUSINESS_NAME, MAX_PERSON_NAME } from './config.js';
@@ -916,8 +916,8 @@ function countScreen() {
         .filter((b) => (b.section ?? 'beer') === sec)
         .map((b) => ({ b, t: store.tally(ui.day, session, ui.area, b.id) }));
       if (!items.length) return null;
-      const secTotal = items.reduce((n, x) => n + tallyTotal(x.t, sec), 0);
-      total += secTotal;
+      const secTotal = round1(items.reduce((n, x) => n + tallyTotal(x.t, sec), 0));
+      total = round1(total + secTotal);
       entered += items.filter((x) => !tallyIsEmpty(x.t)).length;
       const collapsed = ui.collapsed.has(sec);
       return h('section', { class: 'card count-card' },
@@ -928,7 +928,7 @@ function countScreen() {
   };
   const footer = (r) => h('footer', { class: 'count-footer' },
     h('span', {}, `Entered ${r.entered}/${brands.length}`),
-    h('span', { class: 'mono' }, `Total ${r.total}`));
+    h('span', { class: 'mono' }, `Total ${fmtQty(r.total)}`));
   const column = (session) => {
     const r = sectionsFor(session);
     return h('div', { class: 'session-col' },
@@ -1180,7 +1180,7 @@ function beerRow(beer, t, session = ui.session) {
   return h('div', { class: 'row' },
     h('span', { class: 'beer' }, beer.name),
     ...sectionUnits(beer.section).map((u) => counter(beer, u, t[u.id], session)),
-    h('span', { class: `tot mono${total ? '' : ' zero'}` }, total));
+    h('span', { class: `tot mono${total ? '' : ' zero'}` }, fmtQty(total)));
 }
 
 /** Header of a section on the count screen. Tap to fold it up or open it. */
@@ -1191,7 +1191,7 @@ function sectionHead(section, total, collapsed) {
   },
     h('span', { class: 'chev' }, collapsed ? '▸' : '▾'),
     h('span', { class: 'section-title' }, SECTIONS[section].title),
-    h('span', { class: 'mono muted' }, `${total}`));
+    h('span', { class: 'mono muted' }, fmtQty(total)));
 }
 
 function colHead(section) {
@@ -1222,26 +1222,30 @@ function toggleSection(section) {
   render();
 }
 
-/** The iPhone's vertical + / count / − control. */
-function counter(beer, unit, value, session = ui.session) {
+/** The iPhone's vertical + / count / − control. Open bottles step by a tenth and show 0.6. */
+function counter(beer, unit, value = 0, session = ui.session) {
   const { store } = ctx;
   const adjust = (delta) => store.adjust(ui.day, session, ui.area, beer.id, unit.id, delta);
-  return h('div', { class: 'counter' },
-    h('button', { class: 'plus', 'aria-label': `Add one ${unit.label}, ${beer.name}`, onclick: () => adjust(1) }, '+'),
+  const step = unit.tenths ? 'a tenth of a bottle' : `one ${unit.label}`;
+  const shown = unit.tenths ? (value / 10).toFixed(1) : String(value);
+  return h('div', { class: `counter${unit.tenths ? ' tenths' : ''}` },
+    h('button', { class: 'plus', 'aria-label': `Add ${step}, ${beer.name}`, onclick: () => adjust(1) }, '+'),
     h('input', {
-      type: 'number', inputmode: 'numeric', min: '0', value: String(value),
+      type: 'number', inputmode: unit.tenths ? 'decimal' : 'numeric', min: '0', step: unit.tenths ? '0.1' : '1', value: shown,
       class: value ? '' : 'zero', 'aria-label': `${beer.name}, ${unit.label}`,
       // Select the whole number on tap, and keep the browser from placing the cursor after it.
       onfocus: (e) => setTimeout(() => e.target.select(), 0),
       onmouseup: (e) => e.preventDefault(),
       onclick: (e) => e.target.select(),
       onchange: (e) => {
-        const n = Math.max(0, Math.floor(Number(e.target.value) || 0));
-        e.target.value = String(n);
+        const raw = Math.max(0, Number(String(e.target.value).replace(',', '.')) || 0);
+        // Open bottles are typed as 0.6 and stored as 6 tenths.
+        const n = unit.tenths ? Math.round(raw * 10) : Math.floor(raw);
+        e.target.value = unit.tenths ? (n / 10).toFixed(1) : String(n);
         store.setTally(ui.day, session, ui.area, beer.id, { ...store.tally(ui.day, session, ui.area, beer.id), [unit.id]: n });
       },
     }),
-    h('button', { class: 'minus', disabled: value === 0, 'aria-label': `Remove one ${unit.label}, ${beer.name}`, onclick: () => adjust(-1) }, '−'));
+    h('button', { class: 'minus', disabled: value === 0, 'aria-label': `Remove ${step}, ${beer.name}`, onclick: () => adjust(-1) }, '−'));
 }
 
 function statusText() {
@@ -1765,7 +1769,8 @@ function orderCard(stock) {
   const asOf = stock.asOf ? `${shortDay(stock.asOf)} ${stock.session.toUpperCase()}` : null;
   const list = stock.rows
     .filter((r) => r.b.par != null && r.onHand < r.b.par)
-    .map((r) => ({ name: r.b.name, onHand: r.onHand, par: r.b.par, order: r.b.par - r.onHand }))
+    // Order whole bottles: 2.4 short of par means order 3.
+    .map((r) => ({ name: r.b.name, onHand: r.onHand, par: r.b.par, order: Math.ceil(round1(r.b.par - r.onHand)) }))
     .sort((a, b) => b.order - a.order);
   return h('section', { class: 'card report-card' },
     h('h2', {}, asOf ? `To order · on hand ${asOf}` : 'To order'),
