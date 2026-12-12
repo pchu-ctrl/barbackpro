@@ -1070,7 +1070,7 @@ function areasScreen() {
   const add = () => {
     if (!cleanText(nameInput.value, 40)) return;
     if (ctx.engine.subscription?.plan === 'starter' && list.length >= 2) {
-      ui.error = 'Upgrade to Unlimited to add more areas.';
+      ui.error = 'Your Starter plan covers two areas. Email support@barbackpro.com to move to the full plan.';
       render();
       return;
     }
@@ -1917,10 +1917,12 @@ function usageTable(list) {
 
 // MARK: - Plan
 
+// One plan for new subscriptions. It is the "unlimited" plan on the server (no area limit);
+// "starter" is only kept for businesses that subscribed before (they stay on their old price).
 const PLAN_PRICES = {
-  starter: { month: '$10 a month', year: '$100 a year' },
-  unlimited: { month: '$25 a month', year: '$250 a year' },
+  unlimited: { month: '$29 a month', year: '$300 a year' },
 };
+const PLAN_NAMES = { trial: 'Free trial', starter: 'Starter', unlimited: 'BarBack Pro' };
 
 /**
  * Which billing case a business is in:
@@ -1993,16 +1995,15 @@ function planPicker(kind) {
   };
   return h('div', { class: 'plan-picker' },
     segmented([{ id: 'month', label: 'Monthly' }, { id: 'year', label: 'Yearly' }], interval, (id) => { ui.billingInterval = id; render(); }),
-    option('starter', 'Starter'),
-    option('unlimited', 'Unlimited'),
-    h('p', { class: 'muted small' }, 'Starter covers two areas. Unlimited covers any number. Your trial keeps running until the first charge.'),
+    option('unlimited', 'Subscribe'),
+    h('p', { class: 'muted small' }, 'One plan with everything: any number of areas and team members. Your trial keeps running until the first charge.'),
     error);
 }
 
 /** Plain-language plan and trial status. */
 function planText(sub) {
   if (!sub) return 'Checking your plan…';
-  const names = { trial: 'Free trial', starter: 'Starter', unlimited: 'Unlimited' };
+  const names = PLAN_NAMES;
   if (sub.status === 'locked') return 'Your trial has ended. Counting is paused until a plan is active. Your data is kept.';
   const fmt = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   const paid = sub.plan === 'starter' || sub.plan === 'unlimited';

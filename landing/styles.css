@@ -61,7 +61,7 @@ body::before {
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background-image: url("img/doodle-tile.svg?v=20261212b");
+  background-image: url("img/doodle-tile.svg?v=20261212c");
   background-size: 160px 160px;
   opacity: 0.05;
   -webkit-mask-image: radial-gradient(ellipse at center, transparent 0%, transparent 30%, #000 85%);
@@ -334,3 +334,7 @@ a.option:hover { border-color: var(--accent); }
 
 /* Warm accent: the Unlimited plan is the highlighted one. */
 .plan-grid .plan:nth-child(2) { border-top: 3px solid var(--warm); }
+
+/* One plan: a single card, not stretched across the page, with the amber top edge. */
+.plan-grid.single { grid-template-columns: 1fr; max-width: 380px; }
+.plan-grid.single .plan { border-top: 3px solid var(--warm); }
