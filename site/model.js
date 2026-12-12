@@ -61,15 +61,85 @@ export const SECTION_ORDER = ['beer', 'wine', 'liquor'];
 export const normalizeSection = (s) => (SECTIONS[s] ? s : 'beer');
 export const sectionUnits = (section) => SECTIONS[normalizeSection(section)].units;
 
-export const emptyTally = () => ({ cases: 0, sixPacks: 0, singles: 0, tenths: 0 });
-/** Rounds to one decimal place, so sums of open-bottle tenths don't show float noise (0.1 + 0.2). */
-export const round1 = (n) => Math.round(n * 10) / 10;
-/** A bottle count for display: 12, 3.6, -0.4. */
-export const fmtQty = (n) => String(round1(n || 0));
-/** Bottles in a tally, using the section's pack sizes (beer by default). */
-export const tallyTotal = (t, section = 'beer') =>
-  round1(sectionUnits(section).reduce((n, u) => n + (t[u.id] || 0) * u.size, 0));
-export const tallyIsEmpty = (t) => !t.cases && !t.sixPacks && !t.singles && !t.tenths;
+export const emptyTally = () => ({ cases: 0, sixPacks: 0, singles: 0, tenths: 0, pours: {} });
+/** Rounds to two decimal places, so sums of open bottles and glasses don't show float noise (0.1 + 0.2). */
+export const roundQty = (n) => Math.round(n * 100) / 100;
+/** A bottle count for display: 12, 3.6, 2.37, -0.4. */
+export const fmtQty = (n) => String(roundQty(n || 0));
+
+// MARK: Sales units (wine and liquor)
+
+/** Sections whose sales are entered in units (glasses, shots) instead of bottles. */
+export const POUR_SECTIONS = ['wine', 'liquor'];
+export const isPourSection = (s) => POUR_SECTIONS.includes(s);
+/** Built-in units, used until the owner edits them. oz null means a full bottle. */
+export const DEFAULT_SALES_UNITS = {
+  wine: [
+    { id: 'bottle', name: 'Bottle', oz: null },
+    { id: 'glass5', name: '5 oz glass', oz: 5 },
+    { id: 'glass9', name: '9 oz glass', oz: 9 },
+  ],
+  liquor: [
+    { id: 'single', name: 'Single', oz: 1.5 },
+    { id: 'double', name: 'Double', oz: 3 },
+  ],
+};
+export const MAX_SALES_UNITS = 12;
+export const BOTTLE_SIZES = [375, 750, 1000, 1750];
+export const DEFAULT_BOTTLE_ML = 750;
+const ML_PER_OZ = 29.5735;
+/** Ounces in a bottle of this size (750 ml is about 25.4 oz). */
+export const bottleOz = (ml) => (ml || DEFAULT_BOTTLE_ML) / ML_PER_OZ;
+export const isUnitId = (id) => /^[A-Za-z0-9-]{1,40}$/.test(String(id ?? ''));
+
+/** Keeps valid units only: an id, a name, and a size in oz (null = full bottle). */
+export function cleanUnitList(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const u of raw) {
+    if (!u || !isUnitId(u.id) || seen.has(u.id)) continue;
+    const name = cleanText(u.name ?? '', 30);
+    if (!name) continue;
+    const oz = Number(u.oz);
+    seen.add(u.id);
+    out.push({ id: u.id, name, oz: u.oz != null && Number.isFinite(oz) && oz > 0 && oz <= 200 ? Math.round(oz * 100) / 100 : null });
+    if (out.length >= MAX_SALES_UNITS) break;
+  }
+  return out;
+}
+
+/** Unit sales on one entry: { unitId: { n, oz } } with whole counts above zero. */
+export function cleanPours(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [id, p] of Object.entries(raw)) {
+    const n = Math.round(Number(p?.n));
+    if (!isUnitId(id) || !Number.isFinite(n) || n <= 0) continue;
+    const oz = Number(p.oz);
+    out[id] = { n: Math.min(n, 100000), oz: p.oz != null && Number.isFinite(oz) && oz > 0 ? oz : null };
+  }
+  return out;
+}
+
+export const poursEqual = (a = {}, b = {}) => {
+  const ka = Object.keys(a);
+  if (ka.length !== Object.keys(b).length) return false;
+  return ka.every((k) => b[k] && b[k].n === a[k].n && (b[k].oz ?? null) === (a[k].oz ?? null));
+};
+
+/** Bottles in some unit sales: a full-bottle unit counts 1, a glass counts its ounces over the bottle's. */
+export function poursBottles(pours, bottleMl) {
+  let n = 0;
+  for (const p of Object.values(pours ?? {})) n += p.oz == null ? p.n : (p.n * p.oz) / bottleOz(bottleMl);
+  return n;
+}
+
+/** Bottles in a tally, using the section's pack sizes (beer by default), plus any unit sales. */
+export const tallyTotal = (t, section = 'beer', bottleMl = null) =>
+  roundQty(sectionUnits(section).reduce((n, u) => n + (t[u.id] || 0) * u.size, 0) + poursBottles(t.pours, bottleMl));
+export const tallyIsEmpty = (t) => !t.cases && !t.sixPacks && !t.singles && !t.tenths
+  && !Object.values(t.pours ?? {}).some((p) => p.n > 0);
 
 /** "yyyy-MM-dd|am|bar|<beer id>". Delivered and Sales use "day" instead of am/pm. */
 export function countKey(date, session, area, beerId) {

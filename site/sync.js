@@ -5,7 +5,7 @@
 //   becomes visible, and when the connection comes back.
 import { api, SyncError } from './api.js';
 import { currentUser } from './auth.js';
-import { toRemoteCount, toRemoteBeer, toRemoteArea, normalizeParDefaults } from './store.js';
+import { toRemoteCount, toRemoteBeer, toRemoteArea, normalizeParDefaults, normalizeSalesUnits } from './store.js';
 import { cleanText, parseTs, normalizeSection } from './model.js';
 import { MAX_BUSINESS_NAME } from './config.js';
 
@@ -227,6 +227,17 @@ export class SyncEngine {
     this.schedulePush();
   }
 
+  /** Replaces the business's sales units for wine and liquor. Shared with the team on the next sync. */
+  setSalesUnits(units) {
+    const s = this.state;
+    s.salesUnits = normalizeSalesUnits(units);
+    s.salesUnitsEditedAt = Date.now();
+    s.salesUnitsPending = true;
+    this.store.saveMeta();
+    this.store.emit();
+    this.schedulePush();
+  }
+
   // MARK: Syncing
 
   schedulePush() {
@@ -334,6 +345,18 @@ export class SyncEngine {
       } catch (err) {
         console.warn('Default par not saved yet:', err.message);
         this.reportError('default_par', err);
+      }
+      store.saveMeta();
+    }
+
+    if (s.salesUnitsPending && s.role === 'owner') {
+      const sent = s.salesUnitsEditedAt;
+      try {
+        await api.setSalesUnits(bid, normalizeSalesUnits(s.salesUnits), sent);
+        if (s.salesUnitsEditedAt === sent) s.salesUnitsPending = false;   // not changed again meanwhile
+      } catch (err) {
+        console.warn('Sales units not saved yet:', err.message);
+        this.reportError('sales_units', err);
       }
       store.saveMeta();
     }

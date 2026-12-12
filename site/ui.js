@@ -1,6 +1,7 @@
 // Every screen. Text from users is always added as text (never as HTML).
 import {
-  SESSION_AREAS, AREAS, UNITS, SECTIONS, SECTION_ORDER, sectionUnits, tallyTotal, tallyIsEmpty, round1, fmtQty,
+  SESSION_AREAS, AREAS, UNITS, SECTIONS, SECTION_ORDER, sectionUnits, tallyTotal, tallyIsEmpty, roundQty, fmtQty,
+  isPourSection, POUR_SECTIONS, DEFAULT_SALES_UNITS, MAX_SALES_UNITS, BOTTLE_SIZES, DEFAULT_BOTTLE_ML,
   localDay, addDays, dayFromString, cleanText,
 } from './model.js';
 import { MAX_BUSINESS_NAME, MAX_PERSON_NAME } from './config.js';
@@ -916,13 +917,14 @@ function countScreen() {
         .filter((b) => (b.section ?? 'beer') === sec)
         .map((b) => ({ b, t: store.tally(ui.day, session, ui.area, b.id) }));
       if (!items.length) return null;
-      const secTotal = round1(items.reduce((n, x) => n + tallyTotal(x.t, sec), 0));
-      total = round1(total + secTotal);
+      const secTotal = roundQty(items.reduce((n, x) => n + tallyTotal(x.t, sec, x.b.bottleMl), 0));
+      total = roundQty(total + secTotal);
       entered += items.filter((x) => !tallyIsEmpty(x.t)).length;
       const collapsed = ui.collapsed.has(sec);
+      const units = rowUnits(sec);
       return h('section', { class: 'card count-card' },
         sectionHead(sec, secTotal, collapsed),
-        collapsed ? null : h('div', {}, colHead(sec), ...items.map((x) => beerRow(x.b, x.t, session))));
+        collapsed ? null : h('div', {}, colHead(sec, units), ...items.map((x) => beerRow(x.b, x.t, session, units))));
     }).filter(Boolean);
     return { blocks, total, entered };
   };
@@ -1175,11 +1177,33 @@ function segmented(options, selected, onPick) {
     }, o.label)));
 }
 
-function beerRow(beer, t, session = ui.session) {
-  const total = tallyTotal(t, beer.section);
+/**
+ * The counters a section shows. Wine and liquor Sales are entered in sales units (glasses, shots);
+ * everything else in the section's packs (cases, bottles, open bottles).
+ */
+function rowUnits(section) {
+  if (ui.area === 'sales' && isPourSection(section)) {
+    const units = ctx.store.salesUnits(section);
+    if (units.length) return units.map((u) => ({ ...u, pour: true, label: u.name, short: u.name }));
+  }
+  return sectionUnits(section);
+}
+
+function beerRow(beer, t, session = ui.session, units = sectionUnits(beer.section)) {
+  const total = tallyTotal(t, beer.section, beer.bottleMl);
+  // Sales entered in bottles before sales units existed still count; show them so the total adds up.
+  const earlier = units[0]?.pour ? tallyTotal({ ...t, pours: {} }, beer.section) : 0;
+  const clearEarlier = () => {
+    const cur = ctx.store.tally(ui.day, session, ui.area, beer.id);
+    ctx.store.setTally(ui.day, session, ui.area, beer.id, { ...cur, cases: 0, sixPacks: 0, singles: 0, tenths: 0 });
+  };
   return h('div', { class: 'row' },
-    h('span', { class: 'beer' }, beer.name),
-    ...sectionUnits(beer.section).map((u) => counter(beer, u, t[u.id], session)),
+    earlier
+      ? h('span', { class: 'beer' }, beer.name,
+        h('small', { class: 'earlier muted' }, `+ ${fmtQty(earlier)} btl entered earlier · `,
+          h('button', { class: 'linkish', onclick: clearEarlier, 'aria-label': `Clear bottles entered earlier for ${beer.name}` }, 'Clear')))
+      : h('span', { class: 'beer' }, beer.name),
+    ...units.map((u) => counter(beer, u, u.pour ? (t.pours?.[u.id]?.n ?? 0) : t[u.id], session)),
     h('span', { class: `tot mono${total ? '' : ' zero'}` }, fmtQty(total)));
 }
 
@@ -1194,10 +1218,10 @@ function sectionHead(section, total, collapsed) {
     h('span', { class: 'mono muted' }, fmtQty(total)));
 }
 
-function colHead(section) {
+function colHead(section, units = sectionUnits(section)) {
   return h('div', { class: 'col-head' },
     h('span', { class: 'col-beer' }, SECTIONS[section].title.toUpperCase()),
-    ...sectionUnits(section).map((u) => h('span', { class: 'col-unit' }, u.short)),
+    ...units.map((u) => h('span', { class: `col-unit${u.pour ? ' pour' : ''}`, title: u.label }, u.short)),
     h('span', { class: 'col-total' }, 'TOTAL'));
 }
 
@@ -1225,7 +1249,9 @@ function toggleSection(section) {
 /** The iPhone's vertical + / count / − control. Open bottles step by a tenth and show 0.6. */
 function counter(beer, unit, value = 0, session = ui.session) {
   const { store } = ctx;
-  const adjust = (delta) => store.adjust(ui.day, session, ui.area, beer.id, unit.id, delta);
+  const adjust = (delta) => (unit.pour
+    ? store.adjustPour(ui.day, session, ui.area, beer.id, unit, delta)
+    : store.adjust(ui.day, session, ui.area, beer.id, unit.id, delta));
   const step = unit.tenths ? 'a tenth of a bottle' : `one ${unit.label}`;
   const shown = unit.tenths ? (value / 10).toFixed(1) : String(value);
   return h('div', { class: `counter${unit.tenths ? ' tenths' : ''}` },
@@ -1242,7 +1268,8 @@ function counter(beer, unit, value = 0, session = ui.session) {
         // Open bottles are typed as 0.6 and stored as 6 tenths.
         const n = unit.tenths ? Math.round(raw * 10) : Math.floor(raw);
         e.target.value = unit.tenths ? (n / 10).toFixed(1) : String(n);
-        store.setTally(ui.day, session, ui.area, beer.id, { ...store.tally(ui.day, session, ui.area, beer.id), [unit.id]: n });
+        if (unit.pour) store.setPour(ui.day, session, ui.area, beer.id, unit, n);
+        else store.setTally(ui.day, session, ui.area, beer.id, { ...store.tally(ui.day, session, ui.area, beer.id), [unit.id]: n });
       },
     }),
     h('button', { class: 'minus', disabled: value === 0, 'aria-label': `Remove ${step}, ${beer.name}`, onclick: () => adjust(-1) }, '−'));
@@ -1400,6 +1427,7 @@ function beersScreen() {
     return h('section', { class: 'card list-card' },
       h('div', { class: 'list-head' }, SECTIONS[sec].title, h('span', { class: 'muted' }, ` · ${items.length}`)),
       h('label', { class: `par-default${def != null ? ' set' : ''}` }, defInput, h('span', {}, 'Default par')),
+      isPourSection(sec) ? salesUnitsLine(sec) : null,
       columnHead(sec, sort),
       ...sortedProducts(items, sort, sec).map((b) => beerEditRow(b, sec, sort === 'manual')));
   }).filter(Boolean);
@@ -1424,6 +1452,78 @@ function beersScreen() {
     h('p', { class: 'muted small' }, 'Import an Excel (.xlsx) or CSV file that has only names: one column, one name per row, no header row. Names already in the list are skipped.'),
     fileInput,
   );
+}
+
+/** "Sales units: Bottle · 5 oz glass · 9 oz glass" under a wine or liquor list. The owner can edit them. */
+function salesUnitsLine(sec) {
+  const { store, engine } = ctx;
+  const units = store.salesUnits(sec);
+  const summary = units.length ? units.map((u) => u.name).join(' · ') : 'Bottles only';
+  return h('div', { class: 'sales-units-line' },
+    h('span', { class: 'muted' }, 'Sales units'),
+    h('span', { class: 'sales-units-list' }, summary),
+    engine.isOwner ? h('button', { class: 'linkish', onclick: () => editSalesUnits(sec) }, 'Edit') : null);
+}
+
+/** Sheet for editing one section's sales units: name and size in oz (blank size = a full bottle). */
+function editSalesUnits(sec) {
+  const { store, engine } = ctx;
+  const title = SECTIONS[sec].title;
+  let units = store.salesUnits(sec).map((u) => ({ ...u }));
+  const newId = () => `u${Math.random().toString(36).slice(2, 10)}`;
+  const list = h('div', { class: 'unit-list' });
+  const error = h('p', { class: 'muted small unit-error' });
+  const addBtn = h('button', { class: 'btn', type: 'button' }, '+ Add unit');
+
+  const draw = () => {
+    list.replaceChildren(...units.map((u, i) => h('div', { class: 'unit-row' },
+      h('input', {
+        type: 'text', value: u.name, maxlength: 30, placeholder: 'Name', 'aria-label': `Unit ${i + 1} name`,
+        oninput: (e) => { u.name = e.target.value; },
+      }),
+      h('label', { class: 'unit-oz' },
+        h('input', {
+          type: 'number', inputmode: 'decimal', min: '0', step: '0.25', value: u.oz ?? '', placeholder: 'bottle',
+          'aria-label': `Unit ${i + 1} size in ounces, blank for a full bottle`,
+          oninput: (e) => { const v = String(e.target.value).trim(); u.oz = v === '' ? null : Number(v); },
+        }),
+        h('span', {}, 'oz')),
+      h('button', {
+        class: 'sq danger', type: 'button', 'aria-label': `Remove ${u.name || 'unit'}`,
+        onclick: () => { units.splice(i, 1); draw(); },
+      }, icon('x', 16)))));
+    addBtn.disabled = units.length >= MAX_SALES_UNITS;
+  };
+  addBtn.onclick = () => {
+    units.push({ id: newId(), name: '', oz: null });
+    draw();
+    list.querySelector('.unit-row:last-child input')?.focus();
+  };
+
+  const save = () => {
+    const clean = units.map((u) => ({ ...u, name: cleanText(u.name, 30) })).filter((u) => u.name);
+    const bad = clean.find((u) => u.oz != null && !(u.oz > 0 && u.oz <= 200));
+    if (bad) { error.textContent = `Check the size of ${bad.name}: use ounces, like 5 or 1.5.`; return; }
+    const all = POUR_SECTIONS.reduce((o, s) => ({ ...o, [s]: s === sec ? clean : store.salesUnits(s) }), {});
+    engine.setSalesUnits(all);
+    closeSheet();
+    render();
+  };
+
+  draw();
+  openSheet(h('div', { class: 'menu unit-editor' },
+    h('h2', {}, `${title} sales units`),
+    h('p', { class: 'muted small' }, `What you sell ${title.toLowerCase()} by. Leave the size blank for a full bottle. Sales entered before a change keep the size they were entered with.`),
+    list,
+    addBtn,
+    error,
+    h('button', {
+      class: 'linkish small', type: 'button',
+      onclick: () => { units = DEFAULT_SALES_UNITS[sec].map((u) => ({ ...u })); draw(); },
+    }, 'Reset to defaults'),
+    h('div', { class: 'row-inline' },
+      h('button', { class: 'btn big', type: 'button', onclick: closeSheet }, 'Cancel'),
+      h('button', { class: 'btn primary big', type: 'button', onclick: save }, 'Save'))));
 }
 
 /** Column titles above each product list. Tap one to sort by it; tap it again to go back to manual order. */
@@ -1547,6 +1647,7 @@ function beerEditRow(beer, sec, manual) {
       ? h('button', { class: 'drag-handle', 'aria-label': `Drag ${beer.name}`, onpointerdown: (e) => startDrag(e, beer, sec) }, '::')
       : null,
     nameEl,
+    isPourSection(sec) ? bottleSizeSelect(beer) : null,
     h('label', { class: `par-field${adheres ? ' at-default' : ''}` }, h('span', {}, 'Par'), parInput),
     h('div', { class: 'edit-tools' },
       h('button', {
@@ -1560,6 +1661,19 @@ function beerEditRow(beer, sec, manual) {
           if (ok) store.deleteBeer(beer.id);
         },
       }, icon('x', 16))));
+}
+
+/** Bottle size for a wine or liquor product, so a 5 oz glass knows how much of a bottle it is. */
+function bottleSizeSelect(beer) {
+  const cur = beer.bottleMl ?? DEFAULT_BOTTLE_ML;
+  const label = (ml) => (ml >= 1000 ? `${ml / 1000} L` : `${ml} ml`);
+  return h('select', {
+    class: 'size-select', 'aria-label': `Bottle size for ${beer.name}`,
+    onchange: (e) => {
+      const ml = Number(e.target.value);
+      ctx.store.updateBeer(beer.id, { bottleMl: ml === DEFAULT_BOTTLE_ML ? null : ml });
+    },
+  }, ...BOTTLE_SIZES.map((ml) => h('option', { value: String(ml), selected: ml === cur }, label(ml))));
 }
 
 function showImportPlan(plan, section = 'beer') {
@@ -1770,7 +1884,7 @@ function orderCard(stock) {
   const list = stock.rows
     .filter((r) => r.b.par != null && r.onHand < r.b.par)
     // Order whole bottles: 2.4 short of par means order 3.
-    .map((r) => ({ name: r.b.name, onHand: r.onHand, par: r.b.par, order: Math.ceil(round1(r.b.par - r.onHand)) }))
+    .map((r) => ({ name: r.b.name, onHand: r.onHand, par: r.b.par, order: Math.ceil(roundQty(r.b.par - r.onHand)) }))
     .sort((a, b) => b.order - a.order);
   return h('section', { class: 'card report-card' },
     h('h2', {}, asOf ? `To order · on hand ${asOf}` : 'To order'),

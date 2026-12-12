@@ -1,7 +1,8 @@
 // This phone's copy of the business: beers, counts, sync state and the outbox of
 // changes waiting to upload. The screen always reads from here, so counting works offline.
 import * as db from './db.js';
-import { countKey, parseCountKey, emptyTally, tallyIsEmpty, AREAS, iso, parseTs, cleanText, SECTION_ORDER, normalizeSection, DEFAULT_AREAS } from './model.js';
+import { countKey, parseCountKey, emptyTally, tallyIsEmpty, AREAS, iso, parseTs, cleanText, SECTION_ORDER, normalizeSection, DEFAULT_AREAS,
+  cleanPours, poursEqual, cleanUnitList, DEFAULT_SALES_UNITS, POUR_SECTIONS, BOTTLE_SIZES } from './model.js';
 import { MAX_BUSINESS_NAME, MAX_PERSON_NAME } from './config.js';
 
 const TALLY_FIELDS = ['cases', 'sixPacks', 'singles', 'tenths'];
@@ -23,6 +24,7 @@ export function brandFromRemote(r) {
     deviceId: r.device_id ?? '',
     section: normalizeSection(r.section),
     par: r.par == null ? null : Number(r.par),
+    bottleMl: r.bottle_ml == null ? null : Number(r.bottle_ml),
   };
 }
 
@@ -32,6 +34,7 @@ export function entryFromRemote(c) {
     sixPacks: c.six_packs ?? 0,
     singles: c.singles ?? 0,
     tenths: c.tenths ?? 0,
+    pours: cleanPours(c.pours),
     editedAt: parseTs(c.edited_at) ?? 0,
     deviceId: c.device_id ?? '',
     editedBy: c.edited_by || undefined,
@@ -70,6 +73,7 @@ export function toRemoteBeer(b) {
     device_id: b.deviceId,
     section: normalizeSection(b.section),
     par: b.par ?? null,
+    bottle_ml: b.bottleMl ?? null,
   };
 }
 
@@ -85,6 +89,7 @@ export function toRemoteCount(key, e) {
     six_packs: e.sixPacks,
     singles: e.singles,
     tenths: e.tenths ?? 0,
+    pours: e.pours ?? {},
     edited_at: iso(e.editedAt),
     device_id: e.deviceId,
   };
@@ -112,6 +117,9 @@ export class LocalStore {
       parDefaults: { beer: null, wine: null, liquor: null },  // default par per section, shared with the team
       parDefaultsEditedAt: null,
       parDefaultsPending: false,
+      salesUnits: null,      // { wine: [...], liquor: [...] } once the owner edits them; null = built-in defaults
+      salesUnitsEditedAt: null,
+      salesUnitsPending: false,
       userName: '',
       myNamePending: false,  // the person's name still has to reach the server
     };
@@ -182,7 +190,7 @@ export class LocalStore {
 
   tally(day, session, area, beerId) {
     const e = this.counts.get(countKey(day, session, area, beerId));
-    return e ? { cases: e.cases, sixPacks: e.sixPacks, singles: e.singles, tenths: e.tenths ?? 0 } : emptyTally();
+    return e ? { cases: e.cases, sixPacks: e.sixPacks, singles: e.singles, tenths: e.tenths ?? 0, pours: { ...(e.pours ?? {}) } } : emptyTally();
   }
 
   /** Everything on this phone, for uploading when a new business is set up. */
@@ -199,13 +207,14 @@ export class LocalStore {
   setTally(day, session, area, beerId, t) {
     const key = countKey(day, session, area, beerId);
     const cur = this.counts.get(key);
-    if (cur && TALLY_FIELDS.every((f) => (cur[f] ?? 0) === (t[f] ?? 0))) return false;
+    if (cur && TALLY_FIELDS.every((f) => (cur[f] ?? 0) === (t[f] ?? 0)) && poursEqual(cur.pours, t.pours)) return false;
     if (!cur && tallyIsEmpty(t)) return false;
     this.counts.set(key, {
       cases: t.cases,
       sixPacks: t.sixPacks,
       singles: t.singles,
       tenths: t.tenths ?? 0,
+      pours: cleanPours(t.pours),
       editedAt: Date.now(),
       deviceId: this.state.deviceId,
       editedBy: this.state.userName || undefined,
@@ -219,6 +228,20 @@ export class LocalStore {
     const t = this.tally(day, session, area, beerId);
     t[unit] = Math.max(0, (t[unit] ?? 0) + delta);
     return this.setTally(day, session, area, beerId, t);
+  }
+
+  /** Sets how many of a sales unit sold. The unit's size is saved with it, so later size changes don't rewrite it. */
+  setPour(day, session, area, beerId, unit, n) {
+    const t = this.tally(day, session, area, beerId);
+    const count = Math.max(0, Math.round(Number(n) || 0));
+    if (count) t.pours[unit.id] = { n: count, oz: unit.oz ?? null };
+    else delete t.pours[unit.id];
+    return this.setTally(day, session, area, beerId, t);
+  }
+
+  adjustPour(day, session, area, beerId, unit, delta) {
+    const cur = this.tally(day, session, area, beerId).pours[unit.id]?.n ?? 0;
+    return this.setPour(day, session, area, beerId, unit, cur + delta);
   }
 
   // MARK: Areas
@@ -294,7 +317,7 @@ export class LocalStore {
     let changed = 0;
     for (const b of this.brandList) {
       const t = this.tally(fromDay, fromSession, area, b.id);
-      if (this.setTally(toDay, toSession, area, b.id, { cases: t.cases, sixPacks: t.sixPacks, singles: t.singles, tenths: t.tenths })) changed += 1;
+      if (this.setTally(toDay, toSession, area, b.id, { cases: t.cases, sixPacks: t.sixPacks, singles: t.singles, tenths: t.tenths, pours: t.pours })) changed += 1;
     }
     return changed;
   }
@@ -461,6 +484,17 @@ export class LocalStore {
       this.state.parDefaults = normalizeParDefaults(info.par_defaults);
       this.state.parDefaultsEditedAt = parseTs(info.par_defaults_edited_at);
     }
+    if (!this.state.salesUnitsPending && info.sales_units !== undefined) {
+      this.state.salesUnits = info.sales_units ? normalizeSalesUnits(info.sales_units) : null;
+      this.state.salesUnitsEditedAt = parseTs(info.sales_units_edited_at);
+    }
+  }
+
+  /** Sales units for wine or liquor: the owner's list, or the built-in defaults. Beer has none. */
+  salesUnits(section) {
+    const sec = normalizeSection(section);
+    if (!POUR_SECTIONS.includes(sec)) return [];
+    return this.state.salesUnits?.[sec] ?? DEFAULT_SALES_UNITS[sec];
   }
 
   /** The section's default par, or null when none is set. */
@@ -488,3 +522,13 @@ export function normalizeParDefaults(raw) {
   return out;
 }
 
+
+/** Both sections' unit lists, cleaned. A section missing from the server keeps the built-in defaults. */
+export function normalizeSalesUnits(raw) {
+  const out = {};
+  for (const sec of POUR_SECTIONS) out[sec] = Array.isArray(raw?.[sec]) ? cleanUnitList(raw[sec]) : DEFAULT_SALES_UNITS[sec];
+  return out;
+}
+
+/** A bottle size from the list, or null for the default (750 ml). */
+export const cleanBottleMl = (ml) => (BOTTLE_SIZES.includes(Number(ml)) ? Number(ml) : null);

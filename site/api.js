@@ -63,6 +63,8 @@ export const api = {
     call('team_set_business_name', { business, name, edited_at: iso(editedAt) }),
   setParDefaults: (business, defaults, editedAt) =>
     call('team_set_par_defaults', { business, defaults, edited_at: iso(editedAt) }),
+  setSalesUnits: (business, units, editedAt) =>
+    call('team_set_sales_units', { business, units, edited_at: iso(editedAt) }),
   logError: (business, context, message, agent) =>
     call('log_app_error', { business, context, message, agent }),
   pushCounts: (business, items) => call('team_push_counts', { business, items }),

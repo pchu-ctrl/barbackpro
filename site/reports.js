@@ -1,6 +1,6 @@
 // Reports: works out last-7-day figures from this phone's counts and draws the charts.
 // Everything is calculated on the phone, so no data leaves it and nothing new is stored.
-import { tallyTotal, round1, addDays, localDay, dayFromString, parseCountKey } from './model.js';
+import { tallyTotal, roundQty, addDays, localDay, dayFromString, parseCountKey } from './model.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 // Chart colours follow the theme: black, amber and greys in light mode; white, amber and greys in dark mode.
@@ -55,11 +55,11 @@ export function reportData(store, dayList, section = null) {
     let soldToday = 0;
     const rows = [];
     for (const b of beers) {
-      const t = (s, a) => tallyTotal(store.tally(day, s, a, b.id), b.section);
+      const t = (s, a) => tallyTotal(store.tally(day, s, a, b.id), b.section, b.bottleMl);
       const areaIds = store.allAreaIds();
       // Rounded to tenths: open liquor bottles are counted in tenths of a bottle.
-      const amT = round1(areaIds.reduce((n, id) => n + t('am', id), 0) + t('am', 'delivered'));
-      const pmT = round1(areaIds.reduce((n, id) => n + t('pm', id), 0));
+      const amT = roundQty(areaIds.reduce((n, id) => n + t('am', id), 0) + t('am', 'delivered'));
+      const pmT = roundQty(areaIds.reduce((n, id) => n + t('pm', id), 0));
       const sales = t('pm', 'sales');
       if (amT > 0) amCounted = true;
       if (pmT + sales > 0) pmCounted = true;
@@ -69,11 +69,11 @@ export function reportData(store, dayList, section = null) {
     for (const { b, amT, pmT, sales } of rows) {
       if (!inScope(b)) continue;
       const p = perBeer.get(b.id);
-      soldToday = round1(soldToday + sales);
-      p.sold = round1(p.sold + sales);
+      soldToday = roundQty(soldToday + sales);
+      p.sold = roundQty(p.sold + sales);
       if (complete) {
-        p.used = round1(p.used + amT - pmT);
-        p.variance = round1(p.variance + amT - pmT - sales);
+        p.used = roundQty(p.used + amT - pmT);
+        p.variance = roundQty(p.variance + amT - pmT - sales);
       }
     }
     dayRows.push({ day, amCounted, pmCounted, sold: soldToday, complete });
@@ -86,7 +86,7 @@ export function reportData(store, dayList, section = null) {
 
   const list = [...perBeer.values()];
   const totals = list.reduce(
-    (acc, p) => ({ sold: round1(acc.sold + p.sold), variance: round1(acc.variance + p.variance) }),
+    (acc, p) => ({ sold: roundQty(acc.sold + p.sold), variance: roundQty(acc.variance + p.variance) }),
     { sold: 0, variance: 0 },
   );
   return {
@@ -110,7 +110,7 @@ export function bucketDayRows(dayRows, maxBars = 10) {
     const chunk = dayRows.slice(i, i + size);
     out.push({
       day: chunk[0].day,
-      sold: round1(chunk.reduce((n, d) => n + d.sold, 0)),
+      sold: roundQty(chunk.reduce((n, d) => n + d.sold, 0)),
       complete: chunk.every((d) => d.complete),
       label: dayFromString(chunk[0].day).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
     });
@@ -122,7 +122,7 @@ export function bucketDayRows(dayRows, maxBars = 10) {
 export function bestSellers(beers, top = 5) {
   const sorted = beers.filter((b) => b.sold > 0).sort((a, b) => b.sold - a.sold);
   const shown = sorted.slice(0, top).map((b, i) => ({ label: b.name, value: b.sold, color: chartColors().palette[i] }));
-  const rest = round1(sorted.slice(top).reduce((n, b) => n + b.sold, 0));
+  const rest = roundQty(sorted.slice(top).reduce((n, b) => n + b.sold, 0));
   if (rest > 0) shown.push({ label: 'Other', value: rest, color: chartColors().other });
   return shown;
 }
@@ -255,7 +255,7 @@ export function dailyBars(dayRows) {
  */
 export function onHand(store, beers, today = localDay(), lookBack = 60) {
   const areaIds = store.allAreaIds();
-  const countAt = (day, session, b) => round1(areaIds.reduce((n, id) => n + tallyTotal(store.tally(day, session, id, b.id), b.section), 0));
+  const countAt = (day, session, b) => roundQty(areaIds.reduce((n, id) => n + tallyTotal(store.tally(day, session, id, b.id), b.section, b.bottleMl), 0));
   for (const session of ['pm', 'am']) {
     for (let i = 0; i < lookBack; i++) {
       const day = addDays(today, -i);

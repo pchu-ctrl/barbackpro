@@ -1,6 +1,6 @@
 // Builds the Excel report by hand (same layout and styles as the iPhone and Android apps):
 // one tab per day, live formulas, no third-party library.
-import { countKey, tallyIsEmpty, tallyTotal, round1, dayFromString, sectionUnits } from './model.js';
+import { countKey, tallyIsEmpty, tallyTotal, roundQty, bottleOz, dayFromString, sectionUnits } from './model.js';
 
 const enc = new TextEncoder();
 
@@ -13,6 +13,7 @@ export function dayReport(store, day) {
     return {
       brand: b.name,
       section: b.section ?? 'beer',
+      bottleMl: b.bottleMl ?? null,
       am: Object.fromEntries(areas.map((a) => [a.id, t('am', a.id)])),
       pm: Object.fromEntries(areas.map((a) => [a.id, t('pm', a.id)])),
       delivered: t('am', 'delivered'),
@@ -154,24 +155,24 @@ function sheet(day) {
   day.rows.forEach((r, i) => {
     const rn = first + i;
     const size = caseSize(r.section);
-    const amVals = day.areas.map((a) => tallyTotal(r.am[a.id], r.section));
-    const pmVals = day.areas.map((a) => tallyTotal(r.pm[a.id], r.section));
-    const amSum = round1(amVals.reduce((x, y) => x + y, 0) + tallyTotal(r.delivered, r.section));
-    const pmSum = round1(pmVals.reduce((x, y) => x + y, 0));
-    const usage = round1(amSum - pmSum);
-    const variance = round1(usage - tallyTotal(r.sales, r.section));
+    const amVals = day.areas.map((a) => tallyTotal(r.am[a.id], r.section, r.bottleMl));
+    const pmVals = day.areas.map((a) => tallyTotal(r.pm[a.id], r.section, r.bottleMl));
+    const amSum = roundQty(amVals.reduce((x, y) => x + y, 0) + tallyTotal(r.delivered, r.section, r.bottleMl));
+    const pmSum = roundQty(pmVals.reduce((x, y) => x + y, 0));
+    const usage = roundQty(amSum - pmSum);
+    const variance = roundQty(usage - tallyTotal(r.sales, r.section, r.bottleMl));
     const cells = [str(`A${rn}`, r.brand, S.brand)];
-    day.areas.forEach((a, k) => cells.push(tally(`${L(amFirst + k)}${rn}`, r.am[a.id], S.amData, size)));
-    cells.push(tally(`${L(amLastData)}${rn}`, r.delivered, S.amData, size));
+    day.areas.forEach((a, k) => cells.push(tally(`${L(amFirst + k)}${rn}`, r.am[a.id], S.amData, size, r.bottleMl)));
+    cells.push(tally(`${L(amLastData)}${rn}`, r.delivered, S.amData, size, r.bottleMl));
     cells.push(formula(`${L(amTotal)}${rn}`, n || true ? `SUM(${L(amFirst)}${rn}:${L(amLastData)}${rn})` : '0', amSum, S.totalCol));
-    day.areas.forEach((a, k) => cells.push(pmCounted ? tally(`${L(pmFirst + k)}${rn}`, r.pm[a.id], S.pmData, size) : blank(`${L(pmFirst + k)}${rn}`, S.pmData)));
+    day.areas.forEach((a, k) => cells.push(pmCounted ? tally(`${L(pmFirst + k)}${rn}`, r.pm[a.id], S.pmData, size, r.bottleMl) : blank(`${L(pmFirst + k)}${rn}`, S.pmData)));
     if (n) {
       cells.push(formula(`${L(pmTotal)}${rn}`, `IF(COUNT(${L(pmFirst)}${rn}:${L(pmTotal - 1)}${rn})=0,"",SUM(${L(pmFirst)}${rn}:${L(pmTotal - 1)}${rn}))`, pmCounted ? pmSum : null, S.totalCol));
     } else {
       cells.push(formula(`${L(pmTotal)}${rn}`, '""', null, S.totalCol));
     }
     cells.push(formula(`${L(usageCol)}${rn}`, `IF(${L(pmTotal)}${rn}="","",${L(amTotal)}${rn}-${L(pmTotal)}${rn})`, pmCounted ? usage : null, S.totalCol));
-    cells.push(pmCounted ? tally(`${L(salesCol)}${rn}`, r.sales, S.plain, size) : blank(`${L(salesCol)}${rn}`, S.plain));
+    cells.push(pmCounted ? tally(`${L(salesCol)}${rn}`, r.sales, S.plain, size, r.bottleMl) : blank(`${L(salesCol)}${rn}`, S.plain));
     cells.push(formula(`${L(varCol)}${rn}`, `IF(OR(${L(usageCol)}${rn}="",${L(salesCol)}${rn}=""),"",${L(usageCol)}${rn}-${L(salesCol)}${rn})`, pmCounted ? variance : null, S.variance));
     out.push(row(rn, 20, cells));
   });
@@ -187,18 +188,18 @@ function sheet(day) {
     return formula(`${L(c)}${totalRow}`, `SUM(${range})`, value, style);
   };
   const colTotals = new Map();
-  const add = (c, v) => colTotals.set(c, round1((colTotals.get(c) ?? 0) + v));
+  const add = (c, v) => colTotals.set(c, roundQty((colTotals.get(c) ?? 0) + v));
   day.rows.forEach((r) => {
-    day.areas.forEach((a, k) => add(amFirst + k, tallyTotal(r.am[a.id], r.section)));
-    add(amLastData, tallyTotal(r.delivered, r.section));
-    day.areas.forEach((a, k) => add(pmFirst + k, tallyTotal(r.pm[a.id], r.section)));
-    add(salesCol, tallyTotal(r.sales, r.section));
+    day.areas.forEach((a, k) => add(amFirst + k, tallyTotal(r.am[a.id], r.section, r.bottleMl)));
+    add(amLastData, tallyTotal(r.delivered, r.section, r.bottleMl));
+    day.areas.forEach((a, k) => add(pmFirst + k, tallyTotal(r.pm[a.id], r.section, r.bottleMl)));
+    add(salesCol, tallyTotal(r.sales, r.section, r.bottleMl));
   });
-  const amSumAll = round1([...amCols, amLastData].reduce((x, c) => x + (colTotals.get(c) ?? 0), 0));
-  const pmSumAll = round1(pmCols.reduce((x, c) => x + (colTotals.get(c) ?? 0), 0));
-  const usageAll = round1(amSumAll - pmSumAll);
+  const amSumAll = roundQty([...amCols, amLastData].reduce((x, c) => x + (colTotals.get(c) ?? 0), 0));
+  const pmSumAll = roundQty(pmCols.reduce((x, c) => x + (colTotals.get(c) ?? 0), 0));
+  const usageAll = roundQty(amSumAll - pmSumAll);
   const salesAll = colTotals.get(salesCol) ?? 0;
-  const totals = new Map([[amTotal, amSumAll], [pmTotal, pmSumAll], [usageCol, usageAll], [salesCol, salesAll], [varCol, round1(usageAll - salesAll)]]);
+  const totals = new Map([[amTotal, amSumAll], [pmTotal, pmSumAll], [usageCol, usageAll], [salesCol, salesAll], [varCol, roundQty(usageAll - salesAll)]]);
   amCols.forEach((c) => totals.set(c, colTotals.get(c) ?? 0));
   totals.set(amLastData, colTotals.get(amLastData) ?? 0);
   pmCols.forEach((c) => totals.set(c, colTotals.get(c) ?? 0));
@@ -211,7 +212,7 @@ function sheet(day) {
   out.push(row(totalRow, 22, totalCells));
 
   out.push(row(noteRow, null, [str(`A${noteRow}`,
-    'Counts are entered as 24-cases×24 + 6-packs×6 + singles; open liquor bottles add tenths (0.6).  Usage = AM Total − PM Total.  Variance = Usage − Sales (red = more beer gone than sold).',
+    'Counts are entered as 24-cases×24 + 6-packs×6 + singles; open liquor bottles add tenths (0.6); wine and liquor sales in glasses or shots are ounces ÷ ounces per bottle.  Usage = AM Total − PM Total.  Variance = Usage − Sales (red = more beer gone than sold).',
     S.note)]));
   out.push(row(noteRow + 1, null, [str(`A${noteRow + 1}`,
     `Generated by Beer Count on ${new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}.`,
@@ -283,16 +284,26 @@ function formula(ref, f, cached, s) {
   return `<c r="${ref}" s="${s}"><f>${esc(f)}</f><v>${cached}</v></c>`;
 }
 
-/** A counted cell keeps the pack breakdown as a formula, e.g. =2*24+1*6+3, or =3+0.6 with an open bottle. */
-function tally(ref, t, s, size = 24) {
-  const open = t.tenths ? round1(t.tenths / 10) : 0;
-  if (t.cases === 0 && t.sixPacks === 0 && !open) return num(ref, t.singles, s);
+/**
+ * A counted cell keeps the breakdown as a formula: =2*24+1*6+3 for packs, =3+0.6 with an open bottle,
+ * and =1+12*5/25.36 for unit sales (12 five-ounce glasses from a 750 ml bottle of 25.36 oz).
+ */
+function tally(ref, t, s, size = 24, bottleMl = null) {
+  const open = t.tenths ? roundQty(t.tenths / 10) : 0;
+  const pours = Object.values(t.pours ?? {}).filter((p) => p.n > 0);
+  if (t.cases === 0 && t.sixPacks === 0 && !open && !pours.length) return num(ref, t.singles, s);
   const parts = [];
   if (t.cases > 0) parts.push(`${t.cases}*${size}`);
   if (t.sixPacks > 0) parts.push(`${t.sixPacks}*6`);
   if (t.singles > 0) parts.push(`${t.singles}`);
   if (open) parts.push(`${open}`);
-  return formula(ref, parts.join('+'), round1(t.cases * size + t.sixPacks * 6 + t.singles + open), s);
+  const oz = roundQty(bottleOz(bottleMl));
+  let poured = 0;
+  for (const p of pours) {
+    if (p.oz == null) { parts.push(`${p.n}`); poured += p.n; }
+    else { parts.push(`${p.n}*${p.oz}/${oz}`); poured += (p.n * p.oz) / oz; }
+  }
+  return formula(ref, parts.join('+'), roundQty(t.cases * size + t.sixPacks * 6 + t.singles + open + poured), s);
 }
 
 /** Pack size of a case for this section (24 for beer, 12 for wine). */
