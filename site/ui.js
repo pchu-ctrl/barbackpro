@@ -528,7 +528,7 @@ function welcomeScreen() {
     h('section', { class: 'home' },
       h('img', { class: 'logo', src: 'logo.svg', alt: '', width: 120, height: 120 }),
       h('h1', { class: 'brand' }, 'BarBack Pro'),
-      h('p', { class: 'tagline' }, 'Effortless beer counts, synced across your team')),
+      h('p', { class: 'tagline' }, 'Bar inventory counts, synced across your team')),
     noticeLine(),
     h('div', { class: 'stack home-actions' },
       h('button', { class: 'btn primary big', onclick: () => { ui.notice = ''; go('name'); } }, 'Start free trial'),
