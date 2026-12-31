@@ -321,15 +321,6 @@ a.option:hover { border-color: var(--accent); }
 .legal p, .legal li { color: var(--text); font-size: 15px; }
 .legal ul { padding-left: 1.3em; }
 .legal li { margin-bottom: 6px; }
-.draft-note {
-  display: inline-block;
-  font-size: 12px;
-  font-weight: 600;
-  background: var(--accent-soft);
-  color: var(--accent);
-  padding: 6px 10px;
-  border-radius: 6px;
-}
 .back { margin-top: 32px; }
 
 /* Warm accent: the Unlimited plan is the highlighted one. */

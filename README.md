@@ -31,14 +31,12 @@ Cloudflare Pages' direct upload box.
 3. Drag the **contents of `site/`** into the upload box (drag the files, or the folder, so the files sit at the top level). Click **Deploy site**.
 4. To update later, repeat step 3 on the same project. Bump `CACHE` in `sw.js` whenever any app file changes, so phones fetch the new version.
 
-## Changes to review before publishing
+## Privacy, terms and refunds
 
-These are the things a privacy policy or App Store/Play listing would need to cover:
-
-- **Data stored in the browser:** the business master code, the business name, your name, the beer list, counts, and the upload queue. It is stored in this browser only (IndexedDB), like the Keychain on the phone but less protected. Clearing site data for the page signs that browser out of the business.
-- **Data sent to Supabase:** beer names, counts, edit times, the business name, your name (with each count you enter), and a random device ID. No account, no email, no location.
-- **Network:** the only outside connection is to the Supabase project (`xapesknbkuygjreldojp.supabase.co`), set in the Content-Security-Policy. No analytics, no ads, no third-party scripts. SheetJS is bundled and does not make network calls.
-- **Cookies:** none. The site does not set cookies.
+The published pages are the only copies: `landing/privacy.html`, `landing/terms.html` and
+`landing/refund.html`. If the app starts collecting something new, or uses a new provider,
+update the privacy page in the same change. App store listings should link to
+https://barbackpro.com/privacy.html.
 
 ## Testing notes
 
