@@ -39,6 +39,7 @@ async function start() {
 
   await loadSession(); // Before anything syncs: every request carries the signed-in person's token.
   const engine = new SyncEngine(store);
+  engine.watchForCrashes();
   try {
     await init({ store, engine });
   } finally {
