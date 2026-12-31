@@ -1963,7 +1963,7 @@ function usageTable(list) {
 // One plan for new subscriptions. It is the "unlimited" plan on the server (no area limit);
 // "starter" is only kept for businesses that subscribed before (they stay on their old price).
 const PLAN_PRICES = {
-  unlimited: { month: '$29 a month', year: '$300 a year' },
+  unlimited: { month: 'US$29 a month', year: 'US$300 a year' },
 };
 const PLAN_NAMES = { trial: 'Free trial', starter: 'Starter', unlimited: 'BarBack Pro' };
 
@@ -2039,7 +2039,7 @@ function planPicker(kind) {
   return h('div', { class: 'plan-picker' },
     segmented([{ id: 'month', label: 'Monthly' }, { id: 'year', label: 'Yearly' }], interval, (id) => { ui.billingInterval = id; render(); }),
     option('unlimited', 'Subscribe'),
-    h('p', { class: 'muted small' }, 'One plan with everything: any number of areas and team members. Your trial keeps running until the first charge.'),
+    h('p', { class: 'muted small' }, 'One plan with everything: any number of areas and team members. Your trial keeps running until the first charge. Prices are in US dollars, plus tax where required.'),
     error);
 }
 
