@@ -4,7 +4,7 @@
 // - It runs ~2 s after editing stops, every 60 s while the page is open, when the page
 //   becomes visible, and when the connection comes back.
 import { api, SyncError } from './api.js';
-import { currentUser } from './auth.js';
+import { currentUser, SignedOutError } from './auth.js';
 import { toRemoteCount, toRemoteBeer, toRemoteArea, normalizeParDefaults, normalizeSalesUnits } from './store.js';
 import { cleanText, parseTs, normalizeSection } from './model.js';
 import { MAX_BUSINESS_NAME } from './config.js';
@@ -211,6 +211,28 @@ export class SyncEngine {
     } catch {
       // Logging is best effort.
     }
+  }
+
+  /**
+   * Reports crashes that nothing else handled, so they reach the error log instead of only this
+   * phone's console. The same message is sent once per page load, and at most 10 in total.
+   * Being offline, signed out or cancelled is normal, not a fault, so those are left out.
+   */
+  watchForCrashes(target = window) {
+    const seen = new Set();
+    const report = (err) => {
+      if (!err || !this.state.businessId) return;
+      if (err instanceof SyncError && err.kind !== 'server') return;
+      if (err instanceof SignedOutError || err.name === 'AbortError') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const message = String(err.message ?? err);
+      if (seen.has(message) || seen.size >= 10) return;
+      seen.add(message);
+      this.reportError('crash', err);
+    };
+    // No error object means a script from outside the app (a browser extension), not a fault here.
+    target.addEventListener('error', (e) => report(e.error));
+    target.addEventListener('unhandledrejection', (e) => report(e.reason));
   }
 
   /** Sets a section's default par (null clears it). Shared with the team on the next sync. */
