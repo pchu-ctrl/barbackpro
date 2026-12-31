@@ -427,6 +427,21 @@ export class SyncEngine {
     this.store.saveMeta();
   }
 
+  /**
+   * Brings this device fully up to date for the full export: every product, area and count the
+   * server has, merged with anything here that hasn't uploaded yet. It only reads from the server,
+   * so it also works when counting is paused because a trial or plan ended.
+   */
+  async pullEverything() {
+    if (!this.isMember) throw new MembershipError('This device isn\'t connected to a business.');
+    const bid = this.state.businessId;
+    const result = await api.pullEverything(bid);
+    if (this.state.businessId !== bid) throw new MembershipError('The business on this device changed. Try again.');
+    this.store.applyRemote(result);
+    this.store.applyRemoteBusiness(result.business);
+    this.store.saveMeta();
+  }
+
   /** The plan and trial status for this business. Not essential: a failure leaves the last one. */
   async refreshSubscription() {
     if (!this.isMember) return;

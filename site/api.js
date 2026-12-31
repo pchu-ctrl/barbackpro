@@ -14,7 +14,7 @@ export class SyncError extends Error {
   }
 }
 
-async function call(fn, body) {
+async function call(fn, body, timeoutMs = 20000) {
   let token;
   try {
     token = await accessToken();
@@ -34,7 +34,7 @@ async function call(fn, body) {
         Accept: 'application/json',
       },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {
     throw new SyncError('offline', 0, err?.message || 'No connection');
@@ -72,6 +72,8 @@ export const api = {
   pushAreas: (business, items) => call('team_push_areas', { business, items }),
   getSubscription: (business) => call('team_subscription', { business }),
   pull: (business, since) => call('team_pull', { business, since: since == null ? null : iso(since) }),
+  /** Everything the business has, for the full export. A year of counts can be a big download, so it gets longer. */
+  pullEverything: (business) => call('team_pull', { business, since: null }, 180000),
   // Team (owner only)
   members: (business) => call('team_members', { business }),
   removeMember: (business, member) => call('remove_member', { business, member }),

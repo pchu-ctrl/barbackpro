@@ -4,10 +4,12 @@ import { countKey, tallyIsEmpty, tallyTotal, roundQty, bottleOz, dayFromString, 
 
 const enc = new TextEncoder();
 
-/** One day's numbers: one column per area, then Deliveries and Sales (both per business). */
-export function dayReport(store, day) {
-  const brands = store.brandList;
-  const areas = store.areaList.map((a) => ({ id: a.id, name: a.name }));
+/**
+ * One day's numbers: one column per area, then Deliveries and Sales (both per business).
+ * Pass `brands` and `areas` to report on a different list than the current products and areas.
+ */
+export function dayReport(store, day, { brands = store.brandList, areas = store.areaList } = {}) {
+  areas = areas.map((a) => ({ id: a.id, name: a.name }));
   const rows = brands.map((b) => {
     const t = (s, a) => store.tally(day, s, a, b.id);
     return {
@@ -54,6 +56,11 @@ export function dayReport(store, day) {
 
 /** Returns the .xlsx file as bytes. `days` is a list of dayReport() results. */
 export function buildWorkbook(days) {
+  return zip(workbookFiles(days));
+}
+
+/** The files inside the daily report workbook, ready to zip. */
+export function workbookFiles(days) {
   const names = [];
   const used = new Set();
   for (const d of days) {
@@ -78,7 +85,50 @@ export function buildWorkbook(days) {
     ['xl/styles.xml', STYLES],
     ...days.map((d, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheet(d)]),
   ];
-  return zip(entries.map(([name, xml]) => ({ name, data: enc.encode(xml) })));
+  return entries.map(([name, xml]) => ({ name, data: enc.encode(xml) }));
+}
+
+/**
+ * The files inside a plain workbook of tables, ready to zip.
+ * Each table is { name, columns: [{ title, width, date }], rows: [[...]] }. A date column holds yyyy-MM-dd days.
+ */
+export function tableWorkbookFiles(tables) {
+  const entries = [
+    ['[Content_Types].xml', contentTypes(tables.length)],
+    ['_rels/.rels', ROOT_RELS],
+    ['docProps/core.xml', coreProps('BarBack Pro data export')],
+    ['docProps/app.xml', APP_PROPS],
+    ['xl/workbook.xml', workbook(tables.map((t) => t.name), { headerRows: '$1:$1', activeTab: 0 })],
+    ['xl/_rels/workbook.xml.rels', workbookRels(tables.length)],
+    ['xl/styles.xml', STYLES],
+    ...tables.map((t, i) => [`xl/worksheets/sheet${i + 1}.xml`, tableSheet(t)]),
+  ];
+  return entries.map(([name, xml]) => ({ name, data: enc.encode(xml) }));
+}
+
+function tableSheet({ columns, rows }) {
+  const letters = columns.map((_, i) => colName(i + 1));
+  const lastRef = `${letters[letters.length - 1]}${rows.length + 1}`;
+  const out = [row(1, 22, columns.map((c, i) => str(`${letters[i]}1`, c.title, S.header)))];
+  rows.forEach((values, r) => {
+    const cells = [];
+    values.forEach((v, i) => {
+      if (v == null || v === '') return;
+      const ref = `${letters[i]}${r + 2}`;
+      if (columns[i].date) cells.push(num(ref, excelSerial(v), S.tableDate));
+      else cells.push(typeof v === 'number' ? num(ref, v, 0) : str(ref, v, 0));
+    });
+    out.push(row(r + 2, null, cells));
+  });
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
+    + `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">`
+    + `<dimension ref="A1:${lastRef}"/>`
+    + `<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>`
+    + `<sheetFormatPr defaultRowHeight="16"/>`
+    + `<cols>${columns.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.width ?? 12}" customWidth="1"/>`).join('')}</cols>`
+    + `<sheetData>${out.join('')}</sheetData>`
+    + `<autoFilter ref="A1:${lastRef}"/>`
+    + `</worksheet>`;
 }
 
 // MARK: - Worksheet
@@ -87,7 +137,7 @@ const S = {
   title: 1, dateLabel: 2, dateValue: 3, header: 4,
   amGroup: 5, pmGroup: 6, amSub: 7, pmSub: 8,
   brand: 9, amData: 10, pmData: 11, totalCol: 12, plain: 13, variance: 14,
-  sumLabel: 15, sumNumber: 16, sumVariance: 17, note: 18,
+  sumLabel: 15, sumNumber: 16, sumVariance: 17, note: 18, tableDate: 19,
 };
 
 function colName(n) {
@@ -366,11 +416,11 @@ const ROOT_RELS = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
   + `<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/>`
   + `</Relationships>`;
 
-function coreProps() {
+function coreProps(title = 'Daily Beer Counts') {
   const now = new Date().toISOString();
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
     + `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">`
-    + `<dc:title>Daily Beer Counts</dc:title><dc:creator>Beer Count</dc:creator>`
+    + `<dc:title>${title}</dc:title><dc:creator>Beer Count</dc:creator>`
     + `<dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created>`
     + `<dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified>`
     + `</cp:coreProperties>`;
@@ -379,13 +429,13 @@ function coreProps() {
 const APP_PROPS = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
   + `<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Beer Count</Application></Properties>`;
 
-function workbook(names) {
+function workbook(names, { headerRows = '$4:$5', activeTab = Math.max(names.length - 1, 0) } = {}) {
   const sheets = names.map((n, i) => `<sheet name="${esc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('');
   const titles = names.map((n, i) =>
-    `<definedName name="_xlnm.Print_Titles" localSheetId="${i}">'${esc(n)}'!$4:$5</definedName>`).join('');
+    `<definedName name="_xlnm.Print_Titles" localSheetId="${i}">'${esc(n)}'!${headerRows}</definedName>`).join('');
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
     + `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">`
-    + `<bookViews><workbookView activeTab="${Math.max(names.length - 1, 0)}"/></bookViews>`
+    + `<bookViews><workbookView activeTab="${activeTab}"/></bookViews>`
     + `<sheets>${sheets}</sheets>`
     + `<definedNames>${titles}</definedNames>`
     + `<calcPr calcId="191029" fullCalcOnLoad="1"/>`
@@ -457,10 +507,11 @@ const STYLES = (() => {
     xf({ numFmt: 0, font: 1, fill: 10, border: 2, h: 'center' }),
     xf({ numFmt: 167, font: 1, fill: 10, border: 2, h: 'center' }),
     xf({ font: 4, h: 'left' }),
+    xf({ numFmt: 168, h: 'left' }),
   ];
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
     + `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">`
-    + `<numFmts count="2"><numFmt numFmtId="164" formatCode="dddd, mmmm d, yyyy"/><numFmt numFmtId="167" formatCode="+General;-General;0"/></numFmts>`
+    + `<numFmts count="3"><numFmt numFmtId="164" formatCode="dddd, mmmm d, yyyy"/><numFmt numFmtId="167" formatCode="+General;-General;0"/><numFmt numFmtId="168" formatCode="yyyy\\-mm\\-dd"/></numFmts>`
     + `<fonts count="${fonts.length}">${fonts.join('')}</fonts>`
     + `<fills count="${fills.length}">${fills.join('')}</fills>`
     + `<borders count="${borders.length}">${borders.join('')}</borders>`
@@ -475,7 +526,7 @@ const STYLES = (() => {
     + `</styleSheet>`;
 })();
 
-// MARK: - Zip (stored, no compression)
+// MARK: - Zip
 
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
@@ -493,7 +544,23 @@ function crc32(bytes) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-function zip(files) {
+/** Same as zip(), but compressed where the browser can do it. Older browsers get a bigger file. */
+export async function zipCompressed(files) {
+  let canDeflate = false;
+  try {
+    canDeflate = !!new CompressionStream('deflate-raw');
+  } catch { /* not in this browser */ }
+  if (!canDeflate) return zip(files);
+  const packed = [];
+  for (const f of files) {
+    const stream = new Blob([f.data]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+    packed.push({ ...f, deflated: new Uint8Array(await new Response(stream).arrayBuffer()) });
+  }
+  return zip(packed);
+}
+
+/** Each file is { name, data }, stored as is, or with `deflated` holding its compressed bytes. */
+export function zip(files) {
   const now = new Date();
   const time = (now.getHours() << 11) | (now.getMinutes() << 5) | Math.floor(now.getSeconds() / 2);
   const date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
@@ -501,41 +568,43 @@ function zip(files) {
   const central = [];
   let offset = 0;
 
-  for (const { name, data } of files) {
+  for (const { name, data, deflated } of files) {
     const nameBytes = enc.encode(name);
     const crc = crc32(data);
     const size = data.length;
+    const body = deflated ?? data;
+    const method = deflated ? 8 : 0;
 
     const local = new DataView(new ArrayBuffer(30));
     local.setUint32(0, 0x04034b50, true);
     local.setUint16(4, 20, true);
     local.setUint16(6, 0x0800, true);          // UTF-8 names
-    local.setUint16(8, 0, true);               // stored
+    local.setUint16(8, method, true);          // 0 stored, 8 deflated
     local.setUint16(10, time, true);
     local.setUint16(12, date, true);
     local.setUint32(14, crc, true);
-    local.setUint32(18, size, true);
+    local.setUint32(18, body.length, true);
     local.setUint32(22, size, true);
     local.setUint16(26, nameBytes.length, true);
     local.setUint16(28, 0, true);
-    parts.push(new Uint8Array(local.buffer), nameBytes, data);
+    parts.push(new Uint8Array(local.buffer), nameBytes, body);
 
     const cd = new DataView(new ArrayBuffer(46));
     cd.setUint32(0, 0x02014b50, true);
     cd.setUint16(4, 20, true);
     cd.setUint16(6, 20, true);
     cd.setUint16(8, 0x0800, true);
-    cd.setUint16(10, 0, true);
+    cd.setUint16(10, method, true);
     cd.setUint16(12, time, true);
     cd.setUint16(14, date, true);
     cd.setUint32(16, crc, true);
-    cd.setUint32(20, size, true);
+    cd.setUint32(20, body.length, true);
     cd.setUint32(24, size, true);
     cd.setUint16(28, nameBytes.length, true);
     cd.setUint32(42, offset, true);
     central.push(new Uint8Array(cd.buffer), nameBytes);
 
-    offset += 30 + nameBytes.length + size;
+    offset += 30 + nameBytes.length + body.length;
   }
 
   const cdSize = central.reduce((n, p) => n + p.length, 0);
