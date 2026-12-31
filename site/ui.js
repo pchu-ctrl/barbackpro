@@ -6,6 +6,7 @@ import {
 } from './model.js';
 import { MAX_BUSINESS_NAME, MAX_PERSON_NAME } from './config.js';
 import { dayReport, buildWorkbook } from './report.js';
+import { buildFullExport } from './export.js';
 import { readBeerNames, planImport } from './importer.js';
 import { STATUS, MembershipError } from './sync.js';
 import { SyncError, api, inviteInfo } from './api.js';
@@ -1299,20 +1300,62 @@ function menuItem(label, onclick, danger = false) {
   return h('button', { class: `menu-item${danger ? ' danger' : ''}`, onclick }, label);
 }
 
+function saveFile(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = h('a', { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+/**
+ * Owner: gathers everything the business has into one zip file. Preparing a year can take a while,
+ * so the file is saved from its own button once it's ready (phones block downloads that start by themselves).
+ */
+async function exportEverything() {
+  const { store, engine } = ctx;
+  const progress = h('p', { class: 'muted', role: 'status' }, 'Getting your data…');
+  openSheet(h('div', { class: 'menu' }, h('h2', {}, 'Preparing your export'), progress), { dismissable: false });
+  try {
+    await engine.pullEverything();
+    const members = await api.members(store.state.businessId);
+    const file = await buildFullExport(store, members, (text) => { progress.textContent = text; });
+    const mb = file.blob.size / 1048576;
+    openSheet(h('div', { class: 'menu' },
+      h('h2', {}, 'Your export is ready'),
+      h('p', { class: 'muted' }, file.days
+        ? `${file.days} day${file.days === 1 ? '' : 's'} of counts, ${shortDate(file.from)} to ${shortDate(file.to)}. ${mb < 0.1 ? 'Under 0.1' : mb.toFixed(1)} MB.`
+        : 'There are no counts yet, so this has your products, areas and team only.'),
+      h('button', { class: 'btn primary big', onclick: () => { saveFile(file.blob, file.name); closeSheet(); } }, 'Save File'),
+      h('button', { class: 'btn big', onclick: () => closeSheet() }, 'Cancel')), { dismissable: false });
+  } catch (err) {
+    if (!(err instanceof SyncError) || err.kind === 'server') engine.reportError('full_export', err);
+    openSheet(h('div', { class: 'menu' },
+      h('h2', {}, 'Couldn\'t create the export'),
+      h('p', { class: 'muted' }, messageFor(err)),
+      h('button', { class: 'btn primary big', onclick: () => closeSheet() }, 'OK')));
+  }
+}
+
+const shortDate = (day) => dayFromString(day).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
+/** The owner's "Your data" card. */
+function dataSection() {
+  return h('section', { class: 'card form-card' },
+    h('h2', {}, 'Your data'),
+    h('p', { class: 'muted small' }, 'Every daily report and count since you started, plus your products, areas and team, as Excel files in one zip. It works even if your trial or plan has ended.'),
+    h('button', { class: 'btn', onclick: exportEverything }, icon('download', 18), ' Export everything'));
+}
+
 async function exportReport(days) {
   try {
     const reports = days.map((d) => dayReport(ctx.store, d));
     const bytes = buildWorkbook(reports);
     const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-    const url = URL.createObjectURL(blob);
-    const name = days.length > 1
+    saveFile(blob, days.length > 1
       ? `Beer Counts ${days[0]} to ${days[days.length - 1]}.xlsx`
-      : `Beer Counts ${days[0]}.xlsx`;
-    const a = h('a', { href: url, download: name });
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+      : `Beer Counts ${days[0]}.xlsx`);
   } catch (err) {
     openSheet(h('div', { class: 'menu' },
       h('h2', {}, 'Couldn\'t create the report'),
@@ -2004,7 +2047,7 @@ function planPicker(kind) {
 function planText(sub) {
   if (!sub) return 'Checking your plan…';
   const names = PLAN_NAMES;
-  if (sub.status === 'locked') return 'Your trial has ended. Counting is paused until a plan is active. Your data is kept.';
+  if (sub.status === 'locked') return 'Your trial has ended. Counting is paused until a plan is active. You can still export everything below.';
   const fmt = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   const paid = sub.plan === 'starter' || sub.plan === 'unlimited';
   if (paid && sub.status === 'trialing' && sub.trial_ends_at) {
@@ -2191,6 +2234,7 @@ function businessScreen() {
     ),
     owner ? planSection(engine.subscription) : null,
     owner ? teamSection() : null,
+    owner ? dataSection() : null,
     h('section', { class: 'card form-card' },
       h('h2', {}, 'Sync'),
       h('p', {}, `Status: ${statusText()}`),
@@ -2216,7 +2260,7 @@ function businessScreen() {
             class: 'btn danger', onclick: async () => {
               const ok = await confirmDialog({
                 title: 'Delete this business?',
-                body: 'All beers and counts will be permanently deleted for everyone on the team. This can\'t be undone. Export a report first if you need one.',
+                body: 'All beers and counts will be permanently deleted for everyone on the team. This can\'t be undone. Use Export everything first if you want to keep a copy.',
                 action: 'Delete Forever', danger: true, typeToConfirm: 'DELETE',
               });
               if (!ok) return;

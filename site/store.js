@@ -1,7 +1,7 @@
 // This phone's copy of the business: beers, counts, sync state and the outbox of
 // changes waiting to upload. The screen always reads from here, so counting works offline.
 import * as db from './db.js';
-import { countKey, parseCountKey, emptyTally, tallyIsEmpty, AREAS, iso, parseTs, cleanText, SECTION_ORDER, normalizeSection, DEFAULT_AREAS,
+import { countKey, parseCountKey, isAreaId, emptyTally, tallyIsEmpty, AREAS, iso, parseTs, cleanText, SECTION_ORDER, normalizeSection, DEFAULT_AREAS,
   cleanPours, poursEqual, cleanUnitList, DEFAULT_SALES_UNITS, POUR_SECTIONS, BOTTLE_SIZES } from './model.js';
 import { MAX_BUSINESS_NAME, MAX_PERSON_NAME } from './config.js';
 
@@ -432,7 +432,7 @@ export class LocalStore {
     }
 
     for (const row of pull.counts ?? []) {
-      if (!AREAS[row.tab] || (row.session !== 'am' && row.session !== 'pm')) continue;
+      if (!isAreaId(row.tab) || (row.session !== 'am' && row.session !== 'pm')) continue;
       for (const [beerId, cell] of Object.entries(row.rows ?? {})) {
         const key = countKey(row.date, row.session, row.tab, beerId);
         const incoming = entryFromRemote(cell);
