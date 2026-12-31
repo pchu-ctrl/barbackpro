@@ -275,7 +275,7 @@ function showCodeEntry(address, earlier = false) {
 // ---------- views ----------
 
 // Monthly list prices. Yearly plans are counted at their monthly price (the database doesn't store which).
-const PLAN_PRICES = { starter: 10, unlimited: 25 };
+const PLAN_PRICES = { starter: 10, unlimited: 29 };
 const money = (n) => '$' + n.toLocaleString('en-US');
 
 /**
